@@ -1,40 +1,88 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://android.com"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:background="#1E1E1E">
 
-    <LinearLayout
+    <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal">
+        android:background="#252526"
+        android:scrollbars="none">
 
-        <Button
-            android:id="@+id/btnOpen"
-            android:layout_width="0dp"
+        <LinearLayout
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginEnd="6dp"
-            android:text="Open File" />
+            android:orientation="horizontal"
+            android:padding="6dp">
 
-        <Button
-            android:id="@+id/btnSave"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginStart="6dp"
-            android:text="Save File" />
-    </LinearLayout>
+            <Button
+                android:id="@+id/btnOpen"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginEnd="6dp"
+                android:text="Open"
+                android:textSize="12sp" />
 
-    <EditText
-        android:id="@+id/editorBox"
+            <Button
+                android:id="@+id/btnSave"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginEnd="6dp"
+                android:text="Save"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnFont"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginEnd="6dp"
+                android:text="Font"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnSizeDown"
+                android:layout_width="48dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="6dp"
+                android:text="A-"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnSizeUp"
+                android:layout_width="48dp"
+                android:layout_height="40dp"
+                android:text="A+"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <ScrollView
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginTop="8dp"
-        android:gravity="top|start"
-        android:inputType="textMultiLine|textNoSuggestions"
-        android:fontFamily="monospace"
-        android:hint="Write your code or notes here..."
-        android:background="@android:color/transparent" />
+        android:fillViewport="true">
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fillViewport="true">
+
+            <com.example.editor.CodeEditText
+                android:id="@+id/editorBox"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#1E1E1E"
+                android:textColor="#D4D4D4"
+                android:textColorHint="#6A6A6A"
+                android:textSize="15sp"
+                android:gravity="top|start"
+                android:inputType="textMultiLine|textNoSuggestions|textVisiblePassword"
+                android:fontFamily="monospace"
+                android:hint="// Write your Kotlin code here..."
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
+                android:paddingEnd="16dp" />
+        </HorizontalScrollView>
+    </ScrollView>
 </LinearLayout>
