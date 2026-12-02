@@ -1,6 +1,7 @@
 package com.example.editor
 
 import android.content.Context
+import android.content.Intent
 import android.database.Cursor
 import android.graphics.Color
 import android.graphics.Typeface
@@ -10,15 +11,19 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
+import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.documentfile.provider.DocumentFile
 
 data class EditorTab(
     var title: String,
@@ -43,6 +48,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var toolbarScroll: HorizontalScrollView
     private lateinit var tabBarScroll: HorizontalScrollView
     private lateinit var tabContainer: LinearLayout
+    private lateinit var treeSidePanel: ScrollView
+    private lateinit var treeContainer: LinearLayout
     private lateinit var editorBox: CodeEditText
 
     private var currentFontSize = 15f
@@ -52,6 +59,11 @@ class MainActivity : AppCompatActivity() {
     private val tabs = mutableListOf<EditorTab>()
     private var activeTabIndex = 0
     private var untitledCounter = 1
+
+    private var projectRootDoc: DocumentFile? = null
+    private val expandedFolders = mutableSetOf<String>()
+    private var pendingAppName = "HelloWorld"
+    private var pendingPackageName = "com.example.helloworld"
 
     private val themes = listOf(
         EditorTheme("VS Dark (Default)", "#1E1E1E", "#252526", "#2D2D30", false),
@@ -70,31 +82,47 @@ class MainActivity : AppCompatActivity() {
         Typeface.create("cursive", Typeface.NORMAL)
     )
 
-    private val openFileLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        uri?.let {
+    private val createProjectFolderLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri: Uri? ->
+        treeUri?.let {
             try {
                 contentResolver.takePersistableUriPermission(
                     it,
-                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
             } catch (_: Exception) {}
 
-            val text = contentResolver.openInputStream(it)?.bufferedReader()?.use { r -> r.readText() } ?: ""
-            val name = getFileName(it)
-            val lang = detectLanguage(name)
-
-            saveCurrentTabState()
-            if (tabs.size == 1 && tabs[0].uri == null && tabs[0].content.isEmpty() && !tabs[0].isDirty) {
-                tabs[0] = EditorTab(name, text, it, 0, isDirty = false, language = lang)
-                activeTabIndex = 0
+            val generatedRoot = ProjectGenerator.generateAndroidProject(this, it, pendingAppName, pendingPackageName)
+            if (generatedRoot != null) {
+                projectRootDoc = generatedRoot
+                expandedFolders.clear()
+                expandedFolders.add(generatedRoot.uri.toString())
+                treeSidePanel.visibility = View.VISIBLE
+                renderProjectTree()
+                Toast.makeText(this, "Project '$pendingAppName' created!", Toast.LENGTH_LONG).show()
             } else {
-                tabs.add(EditorTab(name, text, it, 0, isDirty = false, language = lang))
-                activeTabIndex = tabs.lastIndex
+                Toast.makeText(this, "Failed to create project files", Toast.LENGTH_SHORT).show()
             }
-            loadActiveTab()
-            renderTabs()
         }
+    }
+
+    private val openFolderTreeLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri: Uri? ->
+        treeUri?.let {
+            try {
+                contentResolver.takePersistableUriPermission(
+                    it,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            } catch (_: Exception) {}
+            projectRootDoc = DocumentFile.fromTreeUri(this, it)
+            expandedFolders.clear()
+            projectRootDoc?.uri?.toString()?.let { u -> expandedFolders.add(u) }
+            treeSidePanel.visibility = View.VISIBLE
+            renderProjectTree()
+        }
+    }
+
+    private val openFileLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        uri?.let { openUriInTab(it) }
     }
 
     private val saveFileAsLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
@@ -111,6 +139,7 @@ class MainActivity : AppCompatActivity() {
             currentTab.isDirty = false
             editorBox.language = currentTab.language
             renderTabs()
+            renderProjectTree()
             Toast.makeText(this, "Saved ${currentTab.title}!", Toast.LENGTH_SHORT).show()
         }
     }
@@ -124,6 +153,8 @@ class MainActivity : AppCompatActivity() {
         toolbarScroll = findViewById(R.id.toolbarScroll)
         tabBarScroll = findViewById(R.id.tabBarScroll)
         tabContainer = findViewById(R.id.tabContainer)
+        treeSidePanel = findViewById(R.id.treeSidePanel)
+        treeContainer = findViewById(R.id.treeContainer)
         editorBox = findViewById(R.id.editorBox)
 
         val prefs = getSharedPreferences("EditorPrefs", Context.MODE_PRIVATE)
@@ -150,9 +181,7 @@ class MainActivity : AppCompatActivity() {
                     AlertDialog.Builder(this@MainActivity)
                         .setTitle("Unsaved Changes")
                         .setMessage("You have unsaved changes in: $names.\n\nExit without saving?")
-                        .setPositiveButton("Exit Without Saving") { _, _ ->
-                            finish()
-                        }
+                        .setPositiveButton("Exit Without Saving") { _, _ -> finish() }
                         .setNegativeButton("Cancel", null)
                         .show()
                 } else {
@@ -167,35 +196,42 @@ class MainActivity : AppCompatActivity() {
         applyEditorSettings()
         applyTheme()
         renderTabs()
+        renderProjectTree()
+
+        findViewById<Button>(R.id.btnToggleTree).setOnClickListener {
+            if (treeSidePanel.visibility == View.VISIBLE) {
+                treeSidePanel.visibility = View.GONE
+            } else {
+                treeSidePanel.visibility = View.VISIBLE
+                renderProjectTree()
+            }
+        }
+
+        findViewById<Button>(R.id.btnProject).setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("Android Project")
+                .setItems(arrayOf("New Android Project (Hello World)", "Open Project Folder")) { _, which ->
+                    if (which == 0) showNewProjectDialog() else openFolderTreeLauncher.launch(null)
+                }
+                .show()
+        }
 
         findViewById<Button>(R.id.btnNewTab).setOnClickListener {
-            val fileTypes = arrayOf(
-                "Kotlin (.kt)",
-                "Java (.java)",
-                "XML (.xml)",
-                "Plain Text (.txt)"
-            )
+            val fileTypes = arrayOf("Kotlin (.kt)", "Java (.java)", "XML (.xml)", "Plain Text (.txt)")
             AlertDialog.Builder(this)
                 .setTitle("Create New File")
                 .setItems(fileTypes) { _, which ->
                     saveCurrentTabState()
                     untitledCounter++
                     val (ext, lang, template) = when (which) {
-                        0 -> Triple("kt", EditorLang.KOTLIN, "fun main() {\n    println(\"Hello, Kotlin!\")\n}\n")
-                        1 -> Triple("java", EditorLang.JAVA, "public class Main {\n    public static void main(String[] args) {\n        System.out.println(\"Hello, Java!\");\n    }\n}\n")
-                        2 -> Triple("xml", EditorLang.XML, "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<root>\n    \n</root>\n")
+                        0 -> Triple("kt", EditorLang.KOTLIN, "fun main() {\n    println(\"Hello World!\")\n}\n")
+                        1 -> Triple("java", EditorLang.JAVA, "public class Main {\n    public static void main(String[] args) {\n        System.out.println(\"Hello World!\");\n    }\n}\n")
+                        2 -> Triple("xml", EditorLang.XML, ProjectGenerator.decodeB64(
+                            "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPFJlbGF0aXZlTGF5b3V0IHhtbG5zOmFuZHJvaWQ9Imh0dHA6Ly9zY2hlbWFzLmFuZHJvaWQuY29tL2Fway9yZXMvYW5kcm9pZCIKICAgIGFuZHJvaWQ6bGF5b3V0X3dpZHRoPSJtYXRjaF9wYXJlbnQiCiAgICBhbmRyb2lkOmxheW91dF9oZWlnaHQ9Im1hdGNoX3BhcmVudCI+CiAgICA8VGV4dFZpZXcKICAgICAgICBhbmRyb2lkOmlkPSJAI2lkL3R2SGVsbG8iCiAgICAgICAgYW5kcm9pZDpsYXlvdXRfd2lkdGg9IndyYXBfY29udGVudCIKICAgICAgICBhbmRyb2lkOmxheW91dF9oZWlnaHQ9IndyYXBfY29udGVudCIKICAgICAgICBhbmRyb2lkOmxheW91dF9jZW50ZXJJblBhcmVudD0idHJ1ZSIKICAgICAgICBhbmRyb2lkOnRleHQ9IkhlbGxvIFdvcmxkISIKICAgICAgICBhbmRyb2lkOnRleHRTaXplPSIyNHNwIiAvPgo8L1JlbGF0aXZlTGF5b3V0Pgo="
+                        ))
                         else -> Triple("txt", EditorLang.TEXT, "")
                     }
-                    tabs.add(
-                        EditorTab(
-                            title = "Untitled-$untitledCounter.$ext",
-                            content = template,
-                            uri = null,
-                            cursorPosition = template.length,
-                            isDirty = template.isNotEmpty(),
-                            language = lang
-                        )
-                    )
+                    tabs.add(EditorTab("Untitled-$untitledCounter.$ext", template, null, template.length, template.isNotEmpty(), lang))
                     activeTabIndex = tabs.lastIndex
                     loadActiveTab()
                     renderTabs()
@@ -203,9 +239,7 @@ class MainActivity : AppCompatActivity() {
                 .show()
         }
 
-        findViewById<Button>(R.id.btnOpen).setOnClickListener {
-            openFileLauncher.launch(arrayOf("*/*"))
-        }
+        findViewById<Button>(R.id.btnOpen).setOnClickListener { openFileLauncher.launch(arrayOf("*/*")) }
 
         findViewById<Button>(R.id.btnSave).setOnClickListener {
             saveCurrentTabState()
@@ -213,9 +247,7 @@ class MainActivity : AppCompatActivity() {
             val existingUri = currentTab.uri
             if (existingUri != null) {
                 try {
-                    contentResolver.openOutputStream(existingUri, "wt")?.bufferedWriter()?.use { writer ->
-                        writer.write(currentTab.content)
-                    }
+                    contentResolver.openOutputStream(existingUri, "wt")?.bufferedWriter()?.use { it.write(currentTab.content) }
                     currentTab.isDirty = false
                     renderTabs()
                     Toast.makeText(this, "Saved ${currentTab.title}!", Toast.LENGTH_SHORT).show()
@@ -235,6 +267,7 @@ class MainActivity : AppCompatActivity() {
                     currentThemeIndex = which
                     applyTheme()
                     renderTabs()
+                    renderProjectTree()
                     saveSettings()
                     dialog.dismiss()
                 }
@@ -254,27 +287,121 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnSizeDown).setOnClickListener {
-            if (currentFontSize > 10f) {
-                currentFontSize -= 2f
-                applyEditorSettings()
-                saveSettings()
-            }
+            if (currentFontSize > 10f) { currentFontSize -= 2f; applyEditorSettings(); saveSettings() }
         }
 
         findViewById<Button>(R.id.btnSizeUp).setOnClickListener {
-            if (currentFontSize < 32f) {
-                currentFontSize += 2f
-                applyEditorSettings()
-                saveSettings()
+            if (currentFontSize < 32f) { currentFontSize += 2f; applyEditorSettings(); saveSettings() }
+        }
+    }
+
+    private fun showNewProjectDialog() {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 12)
+        }
+        val etAppName = EditText(this).apply { hint = "App Name"; setText("HelloWorld") }
+        val etPackage = EditText(this).apply { hint = "Package Name"; setText("com.example.helloworld") }
+        layout.addView(etAppName)
+        layout.addView(etPackage)
+
+        AlertDialog.Builder(this)
+            .setTitle("New Android Project")
+            .setMessage("Choose an empty folder on your phone after tapping Next.")
+            .setView(layout)
+            .setPositiveButton("Next: Pick Folder") { _, _ ->
+                pendingAppName = etAppName.text.toString().trim().ifEmpty { "HelloWorld" }
+                pendingPackageName = etPackage.text.toString().trim().ifEmpty { "com.example.helloworld" }
+                createProjectFolderLauncher.launch(null)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun renderProjectTree() {
+        treeContainer.removeAllViews()
+        val theme = themes[currentThemeIndex]
+        val textColor = Color.parseColor(if (theme.isLight) "#1E1E1E" else "#E4E4E7")
+        val root = projectRootDoc
+
+        if (root == null) {
+            treeContainer.addView(TextView(this).apply {
+                text = "No project folder open.\nTap 'Project' above to create or open one."
+                textSize = 12f
+                setTextColor(textColor)
+                setPadding(8, 12, 8, 12)
+            })
+            return
+        }
+
+        renderDocumentNode(root, 0, textColor)
+    }
+
+    private fun renderDocumentNode(doc: DocumentFile, depth: Int, textColor: Int) {
+        val uriKey = doc.uri.toString()
+        val isDir = doc.isDirectory
+        val isExpanded = expandedFolders.contains(uriKey)
+        val icon = when {
+            isDir && isExpanded -> "▼ 📁 "
+            isDir && !isExpanded -> "▶ 📁 "
+            else -> "   📄 "
+        }
+
+        val itemView = TextView(this).apply {
+            text = "$icon${doc.name ?: "item"}"
+            textSize = 12f
+            setTextColor(textColor)
+            setPadding(depth * 24 + 8, 10, 8, 10)
+            setOnClickListener {
+                if (isDir) {
+                    if (isExpanded) expandedFolders.remove(uriKey) else expandedFolders.add(uriKey)
+                    renderProjectTree()
+                } else {
+                    openUriInTab(doc.uri)
+                }
             }
         }
+        treeContainer.addView(itemView)
+
+        if (isDir && isExpanded) {
+            val children = doc.listFiles().sortedWith(compareBy({ !it.isDirectory }, { it.name?.lowercase() }))
+            for (child in children) {
+                renderDocumentNode(child, depth + 1, textColor)
+            }
+        }
+    }
+
+    private fun openUriInTab(uri: Uri) {
+        val existingIdx = tabs.indexOfFirst { it.uri == uri }
+        if (existingIdx >= 0) {
+            saveCurrentTabState()
+            activeTabIndex = existingIdx
+            loadActiveTab()
+            renderTabs()
+            return
+        }
+
+        val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { r -> r.readText() } ?: ""
+        val name = getFileName(uri)
+        val lang = detectLanguage(name)
+
+        saveCurrentTabState()
+        if (tabs.size == 1 && tabs[0].uri == null && tabs[0].content.isEmpty() && !tabs[0].isDirty) {
+            tabs[0] = EditorTab(name, text, uri, 0, isDirty = false, language = lang)
+            activeTabIndex = 0
+        } else {
+            tabs.add(EditorTab(name, text, uri, 0, isDirty = false, language = lang))
+            activeTabIndex = tabs.lastIndex
+        }
+        loadActiveTab()
+        renderTabs()
     }
 
     private fun detectLanguage(filename: String): EditorLang {
         return when (filename.substringAfterLast('.', "").lowercase()) {
             "kt", "kts" -> EditorLang.KOTLIN
             "java" -> EditorLang.JAVA
-            "xml", "html", "svg" -> EditorLang.XML
+            "xml", "html", "svg", "yml", "yaml" -> EditorLang.XML
             else -> EditorLang.TEXT
         }
     }
@@ -291,8 +418,7 @@ class MainActivity : AppCompatActivity() {
         val tab = tabs[activeTabIndex]
         editorBox.language = tab.language
         editorBox.setText(tab.content)
-        val pos = tab.cursorPosition.coerceIn(0, tab.content.length)
-        editorBox.setSelection(pos)
+        editorBox.setSelection(tab.cursorPosition.coerceIn(0, tab.content.length))
         editorBox.suppressChangeCallback = false
     }
 
@@ -315,19 +441,15 @@ class MainActivity : AppCompatActivity() {
                         else -> "#3E3E42"
                     }
                     setColor(Color.parseColor(pillColor))
-                    if (isActive) {
-                        setStroke(2, Color.parseColor(if (theme.isLight) "#0284C7" else "#569CD6"))
-                    }
+                    if (isActive) setStroke(2, Color.parseColor(if (theme.isLight) "#0284C7" else "#569CD6"))
                 }
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { setMargins(0, 0, 10, 0) }
             }
 
-            val displayTitle = if (tab.isDirty) "* ${tab.title}" else tab.title
             val titleView = TextView(this).apply {
-                text = displayTitle
+                text = if (tab.isDirty) "* ${tab.title}" else tab.title
                 textSize = 12f
                 setTypeface(null, if (isActive || tab.isDirty) Typeface.BOLD else Typeface.NORMAL)
                 setTextColor(Color.parseColor(if (theme.isLight) "#1E1E1E" else "#E4E4E7"))
@@ -376,7 +498,6 @@ class MainActivity : AppCompatActivity() {
             renderTabs()
             return
         }
-
         if (index == activeTabIndex) {
             tabs.removeAt(index)
             activeTabIndex = (index - 1).coerceAtLeast(0)
@@ -384,9 +505,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             saveCurrentTabState()
             tabs.removeAt(index)
-            if (index < activeTabIndex) {
-                activeTabIndex--
-            }
+            if (index < activeTabIndex) activeTabIndex--
         }
         renderTabs()
     }
@@ -410,6 +529,7 @@ class MainActivity : AppCompatActivity() {
         rootLayout.setBackgroundColor(Color.parseColor(theme.bgHex))
         toolbarScroll.setBackgroundColor(Color.parseColor(theme.gutterHex))
         tabBarScroll.setBackgroundColor(Color.parseColor(theme.barHex))
+        treeSidePanel.setBackgroundColor(Color.parseColor(theme.gutterHex))
         editorBox.setEditorTheme(theme.bgHex, theme.gutterHex, theme.isLight)
     }
 

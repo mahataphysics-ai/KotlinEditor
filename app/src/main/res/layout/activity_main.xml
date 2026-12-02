@@ -20,6 +20,22 @@
             android:padding="6dp">
 
             <Button
+                android:id="@+id/btnToggleTree"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="5dp"
+                android:text="Files"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnProject"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="5dp"
+                android:text="Project"
+                android:textSize="11sp" />
+
+            <Button
                 android:id="@+id/btnNewTab"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
@@ -90,31 +106,52 @@
             android:padding="4dp" />
     </HorizontalScrollView>
 
-    <ScrollView
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:fillViewport="true">
+        android:orientation="horizontal">
 
-        <HorizontalScrollView
+        <ScrollView
+            android:id="@+id/treeScinePanel"
+            android:layout_width="210dd"
+            android:layout_height="match_parent"
+            android:background="#252526"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/treeContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="8dp" />
+        </ScrollView>
+
+        <ScrollView
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:fillViewport="true">
 
-            <com.example.editor.CodeEditText
-                android:id="@+id/editorBox"
+            <HorizontalScrollView
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="#1E1E1E"
-                android:textColor="#D4D4D4"
-                android:textColorHint="#6A6A6A"
-                android:textSize="15sp"
-                android:gravity="top|start"
-                android:inputType="textMultiLine|textNoSuggestions|textVisiblePassword"
-                android:fontFamily="monospace"
-                android:hint="// Write your Kotlin code here..."
-                android:paddingTop="8dp"
-                android:paddingBottom="8dp"
-                android:paddingEnd="16dp" />
-        </HorizontalScrollView>
-    </ScrollView>
+                android:layout_height="wrap_content"
+                android:fillViewport="true">
+
+                <com.example.editor.CodeEditText
+                    android:id="@+id/editorBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="#1E1E1E"
+                    android:textColor="#D4D4D4"
+                    android:textColor="#D4D4D4"
+                    android:textSize="15sp"
+                    android:gravity="top|start"
+                    android:inputType="textMultiLine|textNoSuggestions|textVisiblePassword"
+                    android:fontFamily="monospace"
+                    android:hint="// Write your code here..."
+                    android:paddingTop="8dp"
+                    android:paddingBottom="8dp"
+                    android:paddingEnd="16dp" />
+            </HorizontalScrollView>
+        </ScrollView>
+    </LinearLayout>
 </LinearLayout>

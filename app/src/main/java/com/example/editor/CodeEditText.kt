@@ -48,7 +48,7 @@ class CodeEditText @JvmOverloads constructor(
     }
 
     private val kotlinKeywords = Pattern.compile(
-        "\\b(package|import|class|interface|object|fun|val|var|if|else|when|for|while|do|return|break|continue|in|is|as|null|true|false|this|super|try|catch|finally|throw|private|public|protected|internal|open|override|abstract|sealed|data|enum|companion|lateinit|suspend|inline)\\b"
+        "\\b(package|import|class|interface|object|fun|val|var|if|else|when|for|while|do|return|break|continue|in|is|as|null|true|false|this|super|try|catch|finally|throw|private|public|protected|internal|open|override|abstract|sealed|data|enum|companion|lateinit|suspend|inline|plugins|android|dependencies|implementation|id|version|apply|include)\\b"
     )
     private val javaKeywords = Pattern.compile(
         "\\b(package|import|class|interface|enum|extends|implements|public|private|protected|static|final|abstract|synchronized|volatile|transient|native|strictfp|void|boolean|byte|short|char|int|long|float|double|if|else|switch|case|default|for|while|do|return|break|continue|new|instanceof|null|true|false|this|super|try|catch|finally|throw|throws)\\b"
@@ -57,7 +57,7 @@ class CodeEditText @JvmOverloads constructor(
     private val numberPattern = Pattern.compile("\\b\\d+(\\.\\d+)?[fFdDlL]?\\b")
     private val annotationPattern = Pattern.compile("@[a-zA-Z0-9_]+")
     private val stringPattern = Pattern.compile("\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'")
-    private val codeCommentPattern = Pattern.compile("//.*|/\\*[\\s\\S]*?\\*/")
+    private val codeCommentPattern = Pattern.compile("//.*|/\\*[\\s\\S]*?\\*/|#.*")
 
     private val xmlTagPattern = Pattern.compile("</?[a-zA-Z0-9_.:-]+|/?>")
     private val xmlAttrPattern = Pattern.compile("\\b[a-zA-Z0-9_.:-]+(?=\\s*=)")
@@ -65,8 +65,6 @@ class CodeEditText @JvmOverloads constructor(
 
     init {
         setHorizontallyScrolling(true)
-
-        // Auto-indentation when pressing Enter
         filters = arrayOf(object : InputFilter {
             override fun filter(
                 source: CharSequence, start: Int, end: Int,
@@ -74,9 +72,7 @@ class CodeEditText @JvmOverloads constructor(
             ): CharSequence? {
                 if (end - start == 1 && source[start] == '\n') {
                     var lineStart = dstart - 1
-                    while (lineStart >= 0 && dest[lineStart] != '\n') {
-                        lineStart--
-                    }
+                    while (lineStart >= 0 && dest[lineStart] != '\n') lineStart--
                     lineStart++
                     val indent = StringBuilder()
                     var idx = lineStart
@@ -105,9 +101,7 @@ class CodeEditText @JvmOverloads constructor(
                     isHighlighting = true
                     highlightSyntax(s)
                     isHighlighting = false
-                    if (!suppressChangeCallback) {
-                        onTextModified?.invoke()
-                    }
+                    if (!suppressChangeCallback) onTextModified?.invoke()
                 }
             }
         })
@@ -136,35 +130,23 @@ class CodeEditText @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         numberPaint.textSize = textSize * 0.85f
         numberPaint.typeface = typeface
-
         val digitCount = maxOf(2, lineCount.toString().length)
         val gutterWidth = (numberPaint.measureText("9") * (digitCount + 2)).toInt()
-
         if (paddingLeft != gutterWidth + 16) {
             setPadding(gutterWidth + 16, paddingTop, paddingRight, paddingBottom)
         }
-
         canvas.drawRect(0f, 0f, gutterWidth.toFloat(), height.toFloat(), gutterPaint)
         canvas.drawLine(gutterWidth.toFloat(), 0f, gutterWidth.toFloat(), height.toFloat(), lineBorderPaint)
-
-        val count = lineCount
-        for (i in 0 until count) {
+        for (i in 0 until lineCount) {
             val baseline = getLineBounds(i, null)
-            canvas.drawText(
-                (i + 1).toString(),
-                (gutterWidth - 12).toFloat(),
-                baseline.toFloat(),
-                numberPaint
-            )
+            canvas.drawText((i + 1).toString(), (gutterWidth - 12).toFloat(), baseline.toFloat(), numberPaint)
         }
         super.onDraw(canvas)
     }
 
     private fun highlightSyntax(editable: Editable) {
         val oldSpans = editable.getSpans(0, editable.length, ForegroundColorSpan::class.java)
-        for (span in oldSpans) {
-            editable.removeSpan(span)
-        }
+        for (span in oldSpans) editable.removeSpan(span)
 
         when (language) {
             EditorLang.TEXT -> return
@@ -206,12 +188,7 @@ class CodeEditText @JvmOverloads constructor(
         val matcher = pattern.matcher(editable)
         val color = Color.parseColor(hexColor)
         while (matcher.find()) {
-            editable.setSpan(
-                ForegroundColorSpan(color),
-                matcher.start(),
-                matcher.end(),
-                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-            )
+            editable.setSpan(ForegroundColorSpan(color), matcher.start(), matcher.end(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
     }
 }
