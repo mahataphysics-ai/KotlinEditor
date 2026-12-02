@@ -113,7 +113,7 @@
 
         <ScrollView
             android:id="@+id/treeScinePanel"
-            android:layout_width="210dd"
+            android:layout_width="210dp"
             android:layout_height="match_parent"
             android:background="#252526"
             android:visibility="gone">
