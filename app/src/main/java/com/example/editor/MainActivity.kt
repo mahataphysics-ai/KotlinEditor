@@ -1,21 +1,64 @@
 package com.example.editor
 
 import android.content.Context
+import android.database.Cursor
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.util.TypedValue
+import android.view.Gravity
 import android.widget.Button
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 
+data class EditorTab(
+    var title: String,
+    var content: String,
+    var uri: Uri? = null,
+    var cursorPosition: Int = 0
+)
+
+data class EditorTheme(
+    val name: String,
+    val bgHex: String,
+    val gutterHex: String,
+    val barHex: String,
+    val isLight: Boolean
+)
+
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var rootLayout: LinearLayout
+    private lateinit var toolbarScroll: HorizontalScrollView
+    private lateinit var tabBarScroll: HorizontalScrollView
+    private lateinit var tabContainer: LinearLayout
     private lateinit var editorBox: CodeEditText
+
     private var currentFontSize = 15f
     private var currentFontIndex = 0
+    private var currentThemeIndex = 0
+
+    private val tabs = mutableListOf<EditorTab>()
+    private var activeTabIndex = 0
+    private var untitledCounter = 1
+    private var isSwitchingTabs = false
+
+    private val themes = listOf(
+        EditorTheme("VS Dark (Default)", "#1E1E1E", "#252526", "#2D2D30", false),
+        EditorTheme("Midnight Blue", "#0F172A", "#1E293B", "#334155", false),
+        EditorTheme("Light: Pure White", "#FFFFFF", "#F3F3F3", "#E4E4E7", true),
+        EditorTheme("Light: Warm Sepia", "#FBF0D9", "#F2E3C6", "#E6D3B3", true),
+        EditorTheme("Light: Soft Mint", "#F0FDF4", "#DCFCE7", "#BBF7D0", true),
+        EditorTheme("Light: Cool Sky", "#F0F9FF", "#E0F2FE", "#BAE6FD", true)
+    )
 
     private val fontNames = arrayOf("Monospace", "Sans Serif", "Serif", "Cursive")
     private val fontTypes = arrayOf(
@@ -27,18 +70,41 @@ class MainActivity : AppCompatActivity() {
 
     private val openFileLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri?.let {
-            contentResolver.openInputStream(it)?.bufferedReader().use { reader ->
-                editorBox.setText(reader?.readText() ?: "")
+            try {
+                contentResolver.takePersistableUriPermission(
+                    it,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            } catch (_: Exception) {}
+
+            val text = contentResolver.openInputStream(it)?.bufferedReader()?.use { r -> r.readText() } ?: ""
+            val name = getFileName(it)
+
+            saveCurrentTabState()
+            if (tabs.size == 1 && tabs[0].uri == null && tabs[0].content.isEmpty()) {
+                tabs[0] = EditorTab(name, text, it, 0)
+                activeTabIndex = 0
+            } else {
+                tabs.add(EditorTab(name, text, it, 0))
+                activeTabIndex = tabs.lastIndex
             }
+            loadActiveTab()
+            renderTabs()
         }
     }
 
-    private val saveFileLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
+    private val saveFileAsLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
         uri?.let {
-            contentResolver.openOutputStream(it)?.bufferedWriter().use { writer ->
-                writer?.write(editorBox.text.toString())
+            saveCurrentTabState()
+            val currentTab = tabs[activeTabIndex]
+            contentResolver.openOutputStream(it)?.bufferedWriter()?.use { writer ->
+                writer.write(currentTab.content)
             }
-            Toast.makeText(this, "Saved!", Toast.LENGTH_SHORT).show()
+            currentTab.uri = it
+            currentTab.title = getFileName(it)
+            renderTabs()
+            Toast.makeText(this, "Saved ${currentTab.title}!", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -47,20 +113,67 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         supportActionBar?.hide()
 
+        rootLayout = findViewById(R.id.rootLayout)
+        toolbarScroll = findViewById(R.id.toolbarScroll)
+        tabBarScroll = findViewById(R.id.tabBarScroll)
+        tabContainer = findViewById(R.id.tabContainer)
         editorBox = findViewById(R.id.editorBox)
 
-        // Load saved font and size settings
         val prefs = getSharedPreferences("EditorPrefs", Context.MODE_PRIVATE)
         currentFontSize = prefs.getFloat("fontSize", 15f)
         currentFontIndex = prefs.getInt("fontIndex", 0)
+        currentThemeIndex = prefs.getInt("themeIndex", 0).coerceIn(0, themes.lastIndex)
+
+        tabs.add(EditorTab("Main.kt", "", null, 0))
+        activeTabIndex = 0
+        loadActiveTab()
         applyEditorSettings()
+        applyTheme()
+        renderTabs()
+
+        findViewById<Button>(R.id.btnNewTab).setOnClickListener {
+            saveCurrentTabState()
+            untitledCounter++
+            tabs.add(EditorTab("Untitled-$untitledCounter.kt", "", null, 0))
+            activeTabIndex = tabs.lastIndex
+            loadActiveTab()
+            renderTabs()
+        }
 
         findViewById<Button>(R.id.btnOpen).setOnClickListener {
             openFileLauncher.launch(arrayOf("*/*"))
         }
 
         findViewById<Button>(R.id.btnSave).setOnClickListener {
-            saveFileLauncher.launch("Main.kt")
+            saveCurrentTabState()
+            val currentTab = tabs[activeTabIndex]
+            val existingUri = currentTab.uri
+            if (existingUri != null) {
+                try {
+                    contentResolver.openOutputStream(existingUri, "wt")?.bufferedWriter()?.use { writer ->
+                        writer.write(currentTab.content)
+                    }
+                    Toast.makeText(this, "Saved ${currentTab.title}!", Toast.LENGTH_SHORT).show()
+                } catch (_: Exception) {
+                    saveFileAsLauncher.launch(currentTab.title)
+                }
+            } else {
+                saveFileAsLauncher.launch(currentTab.title)
+            }
+        }
+
+        findViewById<Button>(R.id.btnTheme).setOnClickListener {
+            val names = themes.map { it.name }.toTypedArray()
+            AlertDialog.Builder(this)
+                .setTitle("Select Background Theme")
+                .setSingleChoiceItems(names, currentThemeIndex) { dialog, which ->
+                    currentThemeIndex = which
+                    applyTheme()
+                    renderTabs()
+                    saveSettings()
+                    dialog.dismiss()
+                }
+                .show()
         }
 
         findViewById<Button>(R.id.btnFont).setOnClickListener {
@@ -92,6 +205,129 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun saveCurrentTabState() {
+        if (tabs.isNotEmpty() && activeTabIndex in tabs.indices) {
+            tabs[activeTabIndex].content = editorBox.text?.toString() ?: ""
+            tabs[activeTabIndex].cursorPosition = editorBox.selectionStart.coerceAtLeast(0)
+        }
+    }
+
+    private fun loadActiveTab() {
+        isSwitchingTabs = true
+        val tab = tabs[activeTabIndex]
+        editorBox.setText(tab.content)
+        val pos = tab.cursorPosition.coerceIn(0, tab.content.length)
+        editorBox.setSelection(pos)
+        isSwitchingTabs = false
+    }
+
+    private fun renderTabs() {
+        tabContainer.removeAllViews()
+        val theme = themes[currentThemeIndex]
+
+        tabs.forEachIndexed { index, tab ->
+            val isActive = index == activeTabIndex
+            val tabPill = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(24, 12, 16, 12)
+                background = GradientDrawable().apply {
+                    cornerRadius = 12f
+                    val pillColor = when {
+                        isActive && theme.isLight -> "#FFFFFF"
+                        isActive && !theme.isLight -> "#1E1E1E"
+                        !isActive && theme.isLight -> "#D4D4D8"
+                        else -> "#3E3E42"
+                    }
+                    setColor(Color.parseColor(pillColor))
+                    if (isActive) {
+                        setStroke(2, Color.parseColor(if (theme.isLight) "#0284C7" else "#569CD6"))
+                    }
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, 10, 0) }
+            }
+
+            val titleView = TextView(this).apply {
+                text = tab.title
+                textSize = 12f
+                setTypeface(null, if (isActive) Typeface.BOLD else Typeface.NORMAL)
+                setTextColor(Color.parseColor(if (theme.isLight) "#1E1E1E" else "#E4E4E7"))
+                setPadding(0, 0, 16, 0)
+                setOnClickListener {
+                    if (activeTabIndex != index) {
+                        saveCurrentTabState()
+                        activeTabIndex = index
+                        loadActiveTab()
+                        renderTabs()
+                    }
+                }
+            }
+
+            val closeBtn = TextView(this).apply {
+                text = "✕"
+                textSize = 12f
+                setTextColor(Color.parseColor(if (theme.isLight) "#DC2626" else "#F87171"))
+                setPadding(8, 0, 8, 0)
+                setOnClickListener {
+                    closeTab(index)
+                }
+            }
+
+            tabPill.addView(titleView)
+            tabPill.addView(closeBtn)
+            tabContainer.addView(tabPill)
+        }
+    }
+
+    private fun closeTab(index: Int) {
+        if (tabs.size == 1) {
+            untitledCounter++
+            tabs[0] = EditorTab("Untitled-$untitledCounter.kt", "", null, 0)
+            activeTabIndex = 0
+            loadActiveTab()
+            renderTabs()
+            return
+        }
+
+        if (index == activeTabIndex) {
+            tabs.removeAt(index)
+            activeTabIndex = (index - 1).coerceAtLeast(0)
+            loadActiveTab()
+        } else {
+            saveCurrentTabState()
+            tabs.removeAt(index)
+            if (index < activeTabIndex) {
+                activeTabIndex--
+            }
+        }
+        renderTabs()
+    }
+
+    private fun getFileName(uri: Uri): String {
+        var result: String? = null
+        if (uri.scheme == "content") {
+            val cursor: Cursor? = contentResolver.query(uri, null, null, null, null)
+            cursor?.use {
+                if (it.moveToFirst()) {
+                    val idx = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) result = it.getString(idx)
+                }
+            }
+        }
+        return result ?: uri.lastPathSegment?.substringAfterLast('/') ?: "File.kt"
+    }
+
+    private fun applyTheme() {
+        val theme = themes[currentThemeIndex]
+        rootLayout.setBackgroundColor(Color.parseColor(theme.bgHex))
+        toolbarScroll.setBackgroundColor(Color.parseColor(theme.gutterHex))
+        tabBarScroll.setBackgroundColor(Color.parseColor(theme.barHex))
+        editorBox.setEditorTheme(theme.bgHex, theme.gutterHex, theme.isLight)
+    }
+
     private fun applyEditorSettings() {
         editorBox.setTextSize(TypedValue.COMPLEX_UNIT_SP, currentFontSize)
         editorBox.typeface = fontTypes[currentFontIndex]
@@ -102,6 +338,7 @@ class MainActivity : AppCompatActivity() {
         getSharedPreferences("EditorPrefs", Context.MODE_PRIVATE).edit()
             .putFloat("fontSize", currentFontSize)
             .putInt("fontIndex", currentFontIndex)
+            .putInt("themeIndex", currentThemeIndex)
             .apply()
     }
 }

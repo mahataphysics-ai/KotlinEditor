@@ -17,6 +17,8 @@ class CodeEditText @JvmOverloads constructor(
     attrs: AttributeSet? = null
 ) : AppCompatEditText(context, attrs) {
 
+    private var isLightTheme = false
+
     private val gutterPaint = Paint().apply {
         color = Color.parseColor("#252526")
         style = Paint.Style.FILL
@@ -59,6 +61,23 @@ class CodeEditText @JvmOverloads constructor(
         })
     }
 
+    fun setEditorTheme(bgHex: String, gutterHex: String, isLight: Boolean) {
+        isLightTheme = isLight
+        setBackgroundColor(Color.parseColor(bgHex))
+        setTextColor(Color.parseColor(if (isLight) "#1E1E1E" else "#D4D4D4"))
+        setHintTextColor(Color.parseColor(if (isLight) "#888888" else "#6A6A6A"))
+        gutterPaint.color = Color.parseColor(gutterHex)
+        lineBorderPaint.color = Color.parseColor(if (isLight) "#CCCCCC" else "#333333")
+        numberPaint.color = Color.parseColor(if (isLight) "#666666" else "#858585")
+
+        text?.let {
+            isHighlighting = true
+            highlightSyntax(it)
+            isHighlighting = false
+        }
+        invalidate()
+    }
+
     override fun onDraw(canvas: Canvas) {
         numberPaint.textSize = textSize * 0.85f
         numberPaint.typeface = typeface
@@ -70,11 +89,9 @@ class CodeEditText @JvmOverloads constructor(
             setPadding(gutterWidth + 16, paddingTop, paddingRight, paddingBottom)
         }
 
-        // Draw gutter background and divider
         canvas.drawRect(0f, 0f, gutterWidth.toFloat(), height.toFloat(), gutterPaint)
         canvas.drawLine(gutterWidth.toFloat(), 0f, gutterWidth.toFloat(), height.toFloat(), lineBorderPaint)
 
-        // Draw line numbers aligned with each line baseline
         val count = lineCount
         for (i in 0 until count) {
             val baseline = getLineBounds(i, null)
@@ -95,12 +112,21 @@ class CodeEditText @JvmOverloads constructor(
             editable.removeSpan(span)
         }
 
-        applyColor(editable, typePattern, "#4EC9B0")       // Teal for Types/Classes
-        applyColor(editable, keywordPattern, "#569CD6")    // Blue for Kotlin keywords
-        applyColor(editable, numberPattern, "#B5CEA8")     // Light green for numbers
-        applyColor(editable, annotationPattern, "#DCDCAA") // Yellow for @Annotations
-        applyColor(editable, stringPattern, "#CE9178")     // Orange/Brown for Strings
-        applyColor(editable, commentPattern, "#6A9955")    // Green for Comments
+        if (isLightTheme) {
+            applyColor(editable, typePattern, "#267F99")       // Deep Teal
+            applyColor(editable, keywordPattern, "#0000FF")    // Classic Blue
+            applyColor(editable, numberPattern, "#098658")     // Forest Green
+            applyColor(editable, annotationPattern, "#795E26") // Dark Gold
+            applyColor(editable, stringPattern, "#A31515")     // Crimson Red
+            applyColor(editable, commentPattern, "#008000")    // Green
+        } else {
+            applyColor(editable, typePattern, "#4EC9B0")       // Bright Teal
+            applyColor(editable, keywordPattern, "#569CD6")    // Soft Blue
+            applyColor(editable, numberPattern, "#B5CEA8")     // Light Green
+            applyColor(editable, annotationPattern, "#DCDCAA") // Soft Yellow
+            applyColor(editable, stringPattern, "#CE9178")     // Warm Orange
+            applyColor(editable, commentPattern, "#6A9955")    // Muted Green
+        }
     }
 
     private fun applyColor(editable: Editable, pattern: Pattern, hexColor: String) {

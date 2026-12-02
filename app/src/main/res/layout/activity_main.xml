@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rootLayout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:background="#1E1E1E">
 
     <HorizontalScrollView
+        android:id="@+id/toolbarScroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="#252526"
@@ -18,44 +20,74 @@
             android:padding="6dp">
 
             <Button
+                android:id="@+id/btnNewTab"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="5dp"
+                android:text="+ New"
+                android:textSize="11sp" />
+
+            <Button
                 android:id="@+id/btnOpen"
                 android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginEnd="6dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="5dp"
                 android:text="Open"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
 
             <Button
                 android:id="@+id/btnSave"
                 android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginEnd="6dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="5dp"
                 android:text="Save"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnTheme"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="5dp"
+                android:text="Theme"
+                android:textSize="11sp" />
 
             <Button
                 android:id="@+id/btnFont"
                 android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginEnd="6dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="5dp"
                 android:text="Font"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
 
             <Button
                 android:id="@+id/btnSizeDown"
-                android:layout_width="48dp"
-                android:layout_height="40dp"
-                android:layout_marginEnd="6dp"
+                android:layout_width="44dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="5dp"
                 android:text="A-"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
 
             <Button
                 android:id="@+id/btnSizeUp"
-                android:layout_width="48dp"
-                android:layout_height="40dp"
+                android:layout_width="44dp"
+                android:layout_height="36dp"
                 android:text="A+"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
         </LinearLayout>
+    </HorizontalScrollView>
+
+    <HorizontalScrollView
+        android:id="@+id/tabBarScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#2D2D30"
+        android:scrollbars="none">
+        <LinearLayout
+            android:id="@+id/tabContainer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:padding="4dp" />
     </HorizontalScrollView>
 
     <ScrollView
