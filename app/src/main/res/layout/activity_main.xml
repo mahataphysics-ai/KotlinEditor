@@ -112,7 +112,7 @@
         android:orientation="horizontal">
 
         <ScrollView
-            android:id="@+id/treeScinePanel"
+            android:id="@+id/treeSidePanel"
             android:layout_width="210dp"
             android:layout_height="match_parent"
             android:background="#252526"
