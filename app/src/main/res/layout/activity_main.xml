@@ -142,7 +142,7 @@
                     android:layout_height="match_parent"
                     android:background="#1E1E1E"
                     android:textColor="#D4D4D4"
-                    android:textColor="#D4D4D4"
+                        android:textColorHint="#6A6A6A"
                     android:textSize="15sp"
                     android:gravity="top|start"
                     android:inputType="textMultiLine|textNoSuggestions|textVisiblePassword"
