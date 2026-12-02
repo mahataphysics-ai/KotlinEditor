@@ -15,6 +15,7 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -23,7 +24,9 @@ data class EditorTab(
     var title: String,
     var content: String,
     var uri: Uri? = null,
-    var cursorPosition: Int = 0
+    var cursorPosition: Int = 0,
+    var isDirty: Boolean = false,
+    var language: EditorLang = EditorLang.KOTLIN
 )
 
 data class EditorTheme(
@@ -49,7 +52,6 @@ class MainActivity : AppCompatActivity() {
     private val tabs = mutableListOf<EditorTab>()
     private var activeTabIndex = 0
     private var untitledCounter = 1
-    private var isSwitchingTabs = false
 
     private val themes = listOf(
         EditorTheme("VS Dark (Default)", "#1E1E1E", "#252526", "#2D2D30", false),
@@ -80,13 +82,14 @@ class MainActivity : AppCompatActivity() {
 
             val text = contentResolver.openInputStream(it)?.bufferedReader()?.use { r -> r.readText() } ?: ""
             val name = getFileName(it)
+            val lang = detectLanguage(name)
 
             saveCurrentTabState()
-            if (tabs.size == 1 && tabs[0].uri == null && tabs[0].content.isEmpty()) {
-                tabs[0] = EditorTab(name, text, it, 0)
+            if (tabs.size == 1 && tabs[0].uri == null && tabs[0].content.isEmpty() && !tabs[0].isDirty) {
+                tabs[0] = EditorTab(name, text, it, 0, isDirty = false, language = lang)
                 activeTabIndex = 0
             } else {
-                tabs.add(EditorTab(name, text, it, 0))
+                tabs.add(EditorTab(name, text, it, 0, isDirty = false, language = lang))
                 activeTabIndex = tabs.lastIndex
             }
             loadActiveTab()
@@ -101,8 +104,12 @@ class MainActivity : AppCompatActivity() {
             contentResolver.openOutputStream(it)?.bufferedWriter()?.use { writer ->
                 writer.write(currentTab.content)
             }
+            val newName = getFileName(it)
             currentTab.uri = it
-            currentTab.title = getFileName(it)
+            currentTab.title = newName
+            currentTab.language = detectLanguage(newName)
+            currentTab.isDirty = false
+            editorBox.language = currentTab.language
             renderTabs()
             Toast.makeText(this, "Saved ${currentTab.title}!", Toast.LENGTH_SHORT).show()
         }
@@ -124,7 +131,37 @@ class MainActivity : AppCompatActivity() {
         currentFontIndex = prefs.getInt("fontIndex", 0)
         currentThemeIndex = prefs.getInt("themeIndex", 0).coerceIn(0, themes.lastIndex)
 
-        tabs.add(EditorTab("Main.kt", "", null, 0))
+        editorBox.onTextModified = {
+            if (tabs.isNotEmpty() && activeTabIndex in tabs.indices) {
+                val tab = tabs[activeTabIndex]
+                if (!tab.isDirty) {
+                    tab.isDirty = true
+                    renderTabs()
+                }
+            }
+        }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                saveCurrentTabState()
+                val unsavedTabs = tabs.filter { it.isDirty }
+                if (unsavedTabs.isNotEmpty()) {
+                    val names = unsavedTabs.joinToString(", ") { it.title }
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Unsaved Changes")
+                        .setMessage("You have unsaved changes in: $names.\n\nExit without saving?")
+                        .setPositiveButton("Exit Without Saving") { _, _ ->
+                            finish()
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                } else {
+                    finish()
+                }
+            }
+        })
+
+        tabs.add(EditorTab("Main.kt", "", null, 0, isDirty = false, language = EditorLang.KOTLIN))
         activeTabIndex = 0
         loadActiveTab()
         applyEditorSettings()
@@ -132,12 +169,38 @@ class MainActivity : AppCompatActivity() {
         renderTabs()
 
         findViewById<Button>(R.id.btnNewTab).setOnClickListener {
-            saveCurrentTabState()
-            untitledCounter++
-            tabs.add(EditorTab("Untitled-$untitledCounter.kt", "", null, 0))
-            activeTabIndex = tabs.lastIndex
-            loadActiveTab()
-            renderTabs()
+            val fileTypes = arrayOf(
+                "Kotlin (.kt)",
+                "Java (.java)",
+                "XML (.xml)",
+                "Plain Text (.txt)"
+            )
+            AlertDialog.Builder(this)
+                .setTitle("Create New File")
+                .setItems(fileTypes) { _, which ->
+                    saveCurrentTabState()
+                    untitledCounter++
+                    val (ext, lang, template) = when (which) {
+                        0 -> Triple("kt", EditorLang.KOTLIN, "fun main() {\n    println(\"Hello, Kotlin!\")\n}\n")
+                        1 -> Triple("java", EditorLang.JAVA, "public class Main {\n    public static void main(String[] args) {\n        System.out.println(\"Hello, Java!\");\n    }\n}\n")
+                        2 -> Triple("xml", EditorLang.XML, "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<root>\n    \n</root>\n")
+                        else -> Triple("txt", EditorLang.TEXT, "")
+                    }
+                    tabs.add(
+                        EditorTab(
+                            title = "Untitled-$untitledCounter.$ext",
+                            content = template,
+                            uri = null,
+                            cursorPosition = template.length,
+                            isDirty = template.isNotEmpty(),
+                            language = lang
+                        )
+                    )
+                    activeTabIndex = tabs.lastIndex
+                    loadActiveTab()
+                    renderTabs()
+                }
+                .show()
         }
 
         findViewById<Button>(R.id.btnOpen).setOnClickListener {
@@ -153,6 +216,8 @@ class MainActivity : AppCompatActivity() {
                     contentResolver.openOutputStream(existingUri, "wt")?.bufferedWriter()?.use { writer ->
                         writer.write(currentTab.content)
                     }
+                    currentTab.isDirty = false
+                    renderTabs()
                     Toast.makeText(this, "Saved ${currentTab.title}!", Toast.LENGTH_SHORT).show()
                 } catch (_: Exception) {
                     saveFileAsLauncher.launch(currentTab.title)
@@ -205,6 +270,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun detectLanguage(filename: String): EditorLang {
+        return when (filename.substringAfterLast('.', "").lowercase()) {
+            "kt", "kts" -> EditorLang.KOTLIN
+            "java" -> EditorLang.JAVA
+            "xml", "html", "svg" -> EditorLang.XML
+            else -> EditorLang.TEXT
+        }
+    }
+
     private fun saveCurrentTabState() {
         if (tabs.isNotEmpty() && activeTabIndex in tabs.indices) {
             tabs[activeTabIndex].content = editorBox.text?.toString() ?: ""
@@ -213,12 +287,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadActiveTab() {
-        isSwitchingTabs = true
+        editorBox.suppressChangeCallback = true
         val tab = tabs[activeTabIndex]
+        editorBox.language = tab.language
         editorBox.setText(tab.content)
         val pos = tab.cursorPosition.coerceIn(0, tab.content.length)
         editorBox.setSelection(pos)
-        isSwitchingTabs = false
+        editorBox.suppressChangeCallback = false
     }
 
     private fun renderTabs() {
@@ -250,10 +325,11 @@ class MainActivity : AppCompatActivity() {
                 ).apply { setMargins(0, 0, 10, 0) }
             }
 
+            val displayTitle = if (tab.isDirty) "* ${tab.title}" else tab.title
             val titleView = TextView(this).apply {
-                text = tab.title
+                text = displayTitle
                 textSize = 12f
-                setTypeface(null, if (isActive) Typeface.BOLD else Typeface.NORMAL)
+                setTypeface(null, if (isActive || tab.isDirty) Typeface.BOLD else Typeface.NORMAL)
                 setTextColor(Color.parseColor(if (theme.isLight) "#1E1E1E" else "#E4E4E7"))
                 setPadding(0, 0, 16, 0)
                 setOnClickListener {
@@ -272,7 +348,16 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(Color.parseColor(if (theme.isLight) "#DC2626" else "#F87171"))
                 setPadding(8, 0, 8, 0)
                 setOnClickListener {
-                    closeTab(index)
+                    if (tab.isDirty) {
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("Unsaved File")
+                            .setMessage("Close '${tab.title}' without saving changes?")
+                            .setPositiveButton("Close") { _, _ -> closeTab(index) }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    } else {
+                        closeTab(index)
+                    }
                 }
             }
 
@@ -285,7 +370,7 @@ class MainActivity : AppCompatActivity() {
     private fun closeTab(index: Int) {
         if (tabs.size == 1) {
             untitledCounter++
-            tabs[0] = EditorTab("Untitled-$untitledCounter.kt", "", null, 0)
+            tabs[0] = EditorTab("Untitled-$untitledCounter.kt", "", null, 0, isDirty = false, language = EditorLang.KOTLIN)
             activeTabIndex = 0
             loadActiveTab()
             renderTabs()
@@ -317,7 +402,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        return result ?: uri.lastPathSegment?.substringAfterLast('/') ?: "File.kt"
+        return result ?: uri.lastPathSegment?.substringAfterLast('/') ?: "File.txt"
     }
 
     private fun applyTheme() {
