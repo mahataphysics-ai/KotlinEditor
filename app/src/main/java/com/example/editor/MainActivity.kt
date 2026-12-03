@@ -163,8 +163,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showCrashScreen(t: Throwable) {
+        val sw = java.io.StringWriter()
+        t.printStackTrace(java.io.PrintWriter(sw))
+        val trace = sw.toString()
+        val tv = TextView(this).apply {
+            text = "CRASH:\n" + trace
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#7F1D1D"))
+            setPadding(24, 24, 24, 24)
+            setTextIsSelectable(true)
+        }
+        val sv = ScrollView(this).apply { addView(tv) }
+        setContentView(sv)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        try {
         setContentView(R.layout.activity_main)
         supportActionBar?.hide()
 
@@ -329,6 +346,9 @@ class MainActivity : AppCompatActivity() {
         renderTabs()
         renderProjectTree()
         renderSymbolBar()
+        } catch (t: Throwable) {
+            showCrashScreen(t)
+        }
     }
 
     private fun performUndo() {
