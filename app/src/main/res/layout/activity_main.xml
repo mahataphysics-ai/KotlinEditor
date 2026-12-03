@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://android.com"
     android:id="@+id/rootLayout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -23,7 +23,7 @@
                 android:id="@+id/btnToggleTree"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
-                android:layout_marginEnd="5dp"
+                android:layout_marginEnd="4dp"
                 android:text="Files"
                 android:textSize="11sp" />
 
@@ -31,39 +31,87 @@
                 android:id="@+id/btnProject"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
-                android:layout_marginEnd="5dp"
+                android:layout_marginEnd="4dp"
                 android:text="Project"
                 android:textSize="11sp" />
 
             <Button
-                android:id="@+id/btnNewTab"
+                android:id="@+id/btnBuildHelper"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
-                android:layout_marginEnd="5dp"
-                android:text="+ New"
-                android:textSize="11sp" />
-
-            <Button
-                android:id="@+id/btnOpen"
-                android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:layout_marginEnd="5dp"
-                android:text="Open"
+                android:layout_marginEnd="4dp"
+                android:text="Build"
                 android:textSize="11sp" />
 
             <Button
                 android:id="@+id/btnSave"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
-                android:layout_marginEnd="5dp"
+                android:layout_marginEnd="4dp"
                 android:text="Save"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnUndo"
+                android:layout_width="44dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="4dp"
+                android:text="↶"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/btnRedo"
+                android:layout_width="44dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="4dp"
+                android:text="↷"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/btnFind"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="4dp"
+                android:text="Find"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnTemplates"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="4dp"
+                android:text="Tmpl"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnGotoLine"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="4dp"
+                android:text="Line"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnNewTab"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="4dp"
+                android:text="+ Tab"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnOpen"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="4dp"
+                android:text="Open"
                 android:textSize="11sp" />
 
             <Button
                 android:id="@+id/btnTheme"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
-                android:layout_marginEnd="5dp"
+                android:layout_marginEnd="4dp"
                 android:text="Theme"
                 android:textSize="11sp" />
 
@@ -71,26 +119,126 @@
                 android:id="@+id/btnFont"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
-                android:layout_marginEnd="5dp"
+                android:layout_marginEnd="4dp"
                 android:text="Font"
                 android:textSize="11sp" />
 
             <Button
                 android:id="@+id/btnSizeDown"
-                android:layout_width="44dp"
+                android:layout_width="42dp"
                 android:layout_height="36dp"
-                android:layout_marginEnd="5dp"
+                android:layout_marginEnd="4dp"
                 android:text="A-"
                 android:textSize="11sp" />
 
             <Button
                 android:id="@+id/btnSizeUp"
-                android:layout_width="44dp"
+                android:layout_width="42dp"
                 android:layout_height="36dp"
                 android:text="A+"
                 android:textSize="11sp" />
         </LinearLayout>
     </HorizontalScrollView>
+
+    <LinearLayout
+        android:id="@+id/findPanel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="#2D2D30"
+        android:padding="6dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <EditText
+                android:id="@+id/etFindQuery"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_weight="1"
+                android:hint="Find..."
+                android:textColor="#FFFFFF"
+                android:textColorHint="#888888"
+                android:textSize="12sp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:background="#1E1E1E"
+                android:singleLine="true" />
+
+            <TextView
+                android:id="@+id/tvFindCount"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="0/0"
+                android:textColor="#CCCCCC"
+                android:textSize="11sp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp" />
+
+            <Button
+                android:id="@+id/btnFindPrev"
+                android:layout_width="40dp"
+                android:layout_height="36dp"
+                android:text="↑"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnFindNext"
+                android:layout_width="40dp"
+                android:layout_height="36dp"
+                android:text="↓"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnCloseFind"
+                android:layout_width="40dp"
+                android:layout_height="36dp"
+                android:text="✕"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical">
+
+            <EditText
+                android:id="@+id/etReplaceQuery"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_weight="1"
+                android:hint="Replace with..."
+                android:textColor="#FFFFFF"
+                android:textColorHint="#888888"
+                android:textSize="12sp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:background="#1E1E1E"
+                android:singleLine="true" />
+
+            <Button
+                android:id="@+id/btnReplaceOne"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginStart="4dp"
+                android:text="Replace"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnReplaceAll"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginStart="4dp"
+                android:text="All"
+                android:textSize="11sp" />
+        </LinearLayout>
+    </LinearLayout>
 
     <HorizontalScrollView
         android:id="@+id/tabBarScroll"
@@ -108,7 +256,8 @@
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:orientation="horizontal">
 
         <ScrollView
@@ -142,16 +291,31 @@
                     android:layout_height="match_parent"
                     android:background="#1E1E1E"
                     android:textColor="#D4D4D4"
-                        android:textColorHint="#6A6A6A"
+                    android:textColorHint="#6A6A6A"
                     android:textSize="15sp"
                     android:gravity="top|start"
                     android:inputType="textMultiLine|textNoSuggestions|textVisiblePassword"
                     android:fontFamily="monospace"
-                    android:hint="// Write your code here..."
+                    android:hint="// Write your Kotlin/XML code here..."
                     android:paddingTop="8dp"
                     android:paddingBottom="8dp"
                     android:paddingEnd="16dp" />
             </HorizontalScrollView>
         </ScrollView>
     </LinearLayout>
+
+    <HorizontalScrollView
+        android:id="@+id/symbolBarScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#252526"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/symbolContainer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:padding="4dp" />
+    </HorizontalScrollView>
 </LinearLayout>

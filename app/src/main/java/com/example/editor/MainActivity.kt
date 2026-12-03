@@ -1,5 +1,7 @@
 package com.example.editor
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.database.Cursor
@@ -9,6 +11,9 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -51,6 +56,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var treeSidePanel: ScrollView
     private lateinit var treeContainer: LinearLayout
     private lateinit var editorBox: CodeEditText
+    private lateinit var findPanel: LinearLayout
+    private lateinit var etFindQuery: EditText
+    private lateinit var etReplaceQuery: EditText
+    private lateinit var tvFindCount: TextView
+    private lateinit var symbolBarScroll: HorizontalScrollView
+    private lateinit var symbolContainer: LinearLayout
 
     private var currentFontSize = 15f
     private var currentFontIndex = 0
@@ -64,6 +75,14 @@ class MainActivity : AppCompatActivity() {
     private val expandedFolders = mutableSetOf<String>()
     private var pendingAppName = "HelloWorld"
     private var pendingPackageName = "com.example.helloworld"
+
+    private val undoStack = mutableListOf<String>()
+    private val redoStack = mutableListOf<String>()
+    private var lastSnapshot = ""
+    private var isRestoringHistory = false
+
+    private var findMatches = listOf<Int>()
+    private var currentMatchIndex = -1
 
     private val themes = listOf(
         EditorTheme("VS Dark (Default)", "#1E1E1E", "#252526", "#2D2D30", false),
@@ -156,6 +175,12 @@ class MainActivity : AppCompatActivity() {
         treeSidePanel = findViewById(R.id.treeSidePanel)
         treeContainer = findViewById(R.id.treeContainer)
         editorBox = findViewById(R.id.editorBox)
+        findPanel = findViewById(R.id.findPanel)
+        etFindQuery = findViewById(R.id.etFindQuery)
+        etReplaceQuery = findViewById(R.id.etReplaceQuery)
+        tvFindCount = findViewById(R.id.tvFindCount)
+        symbolBarScroll = findViewById(R.id.symbolBarScroll)
+        symbolContainer = findViewById(R.id.symbolContainer)
 
         val prefs = getSharedPreferences("EditorPrefs", Context.MODE_PRIVATE)
         currentFontSize = prefs.getFloat("fontSize", 15f)
@@ -163,111 +188,84 @@ class MainActivity : AppCompatActivity() {
         currentThemeIndex = prefs.getInt("themeIndex", 0).coerceIn(0, themes.lastIndex)
 
         editorBox.onTextModified = {
-            if (tabs.isNotEmpty() && activeTabIndex in tabs.indices) {
-                val tab = tabs[activeTabIndex]
-                if (!tab.isDirty) {
-                    tab.isDirty = true
-                    renderTabs()
+            if (!isRestoringHistory) {
+                val currentText = editorBox.text?.toString() ?: ""
+                if (currentText != lastSnapshot) {
+                    if (undoStack.size > 40) undoStack.removeAt(0)
+                    undoStack.add(lastSnapshot)
+                    redoStack.clear()
+                    lastSnapshot = currentText
                 }
+            }
+            if (tabs.isNotEmpty() && !tabs[activeTabIndex].isDirty) {
+                tabs[activeTabIndex].isDirty = true
+                renderTabs()
+            }
+            if (findPanel.visibility == View.VISIBLE) {
+                updateFindMatches(false)
             }
         }
 
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                saveCurrentTabState()
-                val unsavedTabs = tabs.filter { it.isDirty }
-                if (unsavedTabs.isNotEmpty()) {
-                    val names = unsavedTabs.joinToString(", ") { it.title }
-                    AlertDialog.Builder(this@MainActivity)
-                        .setTitle("Unsaved Changes")
-                        .setMessage("You have unsaved changes in: $names.\n\nExit without saving?")
-                        .setPositiveButton("Exit Without Saving") { _, _ -> finish() }
-                        .setNegativeButton("Cancel", null)
-                        .show()
-                } else {
-                    finish()
-                }
-            }
-        })
-
-        tabs.add(EditorTab("Main.kt", "", null, 0, isDirty = false, language = EditorLang.KOTLIN))
-        activeTabIndex = 0
-        loadActiveTab()
-        applyEditorSettings()
-        applyTheme()
-        renderTabs()
-        renderProjectTree()
-
         findViewById<Button>(R.id.btnToggleTree).setOnClickListener {
-            if (treeSidePanel.visibility == View.VISIBLE) {
-                treeSidePanel.visibility = View.GONE
-            } else {
-                treeSidePanel.visibility = View.VISIBLE
-                renderProjectTree()
-            }
+            treeSidePanel.visibility = if (treeSidePanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
 
         findViewById<Button>(R.id.btnProject).setOnClickListener {
             AlertDialog.Builder(this)
                 .setTitle("Android Project")
-                .setItems(arrayOf("New Android Project (Hello World)", "Open Project Folder")) { _, which ->
+                .setItems(arrayOf("New Hello World Project", "Open Existing Folder")) { _, which ->
                     if (which == 0) showNewProjectDialog() else openFolderTreeLauncher.launch(null)
                 }
                 .show()
         }
 
-        findViewById<Button>(R.id.btnNewTab).setOnClickListener {
-            val fileTypes = arrayOf("Kotlin (.kt)", "Java (.java)", "XML (.xml)", "Plain Text (.txt)")
-            AlertDialog.Builder(this)
-                .setTitle("Create New File")
-                .setItems(fileTypes) { _, which ->
-                    saveCurrentTabState()
-                    untitledCounter++
-                    val (ext, lang, template) = when (which) {
-                        0 -> Triple("kt", EditorLang.KOTLIN, "fun main() {\n    println(\"Hello World!\")\n}\n")
-                        1 -> Triple("java", EditorLang.JAVA, "public class Main {\n    public static void main(String[] args) {\n        System.out.println(\"Hello World!\");\n    }\n}\n")
-                        2 -> Triple("xml", EditorLang.XML, ProjectGenerator.decodeB64(
-                            "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPFJlbGF0aXZlTGF5b3V0IHhtbG5zOmFuZHJvaWQ9Imh0dHA6Ly9zY2hlbWFzLmFuZHJvaWQuY29tL2Fway9yZXMvYW5kcm9pZCIKICAgIGFuZHJvaWQ6bGF5b3V0X3dpZHRoPSJtYXRjaF9wYXJlbnQiCiAgICBhbmRyb2lkOmxheW91dF9oZWlnaHQ9Im1hdGNoX3BhcmVudCI+CiAgICA8VGV4dFZpZXcKICAgICAgICBhbmRyb2lkOmlkPSJAI2lkL3R2SGVsbG8iCiAgICAgICAgYW5kcm9pZDpsYXlvdXRfd2lkdGg9IndyYXBfY29udGVudCIKICAgICAgICBhbmRyb2lkOmxheW91dF9oZWlnaHQ9IndyYXBfY29udGVudCIKICAgICAgICBhbmRyb2lkOmxheW91dF9jZW50ZXJJblBhcmVudD0idHJ1ZSIKICAgICAgICBhbmRyb2lkOnRleHQ9IkhlbGxvIFdvcmxkISIKICAgICAgICBhbmRyb2lkOnRleHRTaXplPSIyNHNwIiAvPgo8L1JlbGF0aXZlTGF5b3V0Pgo="
-                        ))
-                        else -> Triple("txt", EditorLang.TEXT, "")
-                    }
-                    tabs.add(EditorTab("Untitled-$untitledCounter.$ext", template, null, template.length, template.isNotEmpty(), lang))
-                    activeTabIndex = tabs.lastIndex
-                    loadActiveTab()
-                    renderTabs()
-                }
-                .show()
+        findViewById<Button>(R.id.btnBuildHelper).setOnClickListener {
+            showBuildHelperDialog()
         }
-
-        findViewById<Button>(R.id.btnOpen).setOnClickListener { openFileLauncher.launch(arrayOf("*/*")) }
 
         findViewById<Button>(R.id.btnSave).setOnClickListener {
             saveCurrentTabState()
             val currentTab = tabs[activeTabIndex]
-            val existingUri = currentTab.uri
-            if (existingUri != null) {
-                try {
-                    contentResolver.openOutputStream(existingUri, "wt")?.bufferedWriter()?.use { it.write(currentTab.content) }
-                    currentTab.isDirty = false
-                    renderTabs()
-                    Toast.makeText(this, "Saved ${currentTab.title}!", Toast.LENGTH_SHORT).show()
-                } catch (_: Exception) {
-                    saveFileAsLauncher.launch(currentTab.title)
+            val targetUri = currentTab.uri
+            if (targetUri != null) {
+                contentResolver.openOutputStream(targetUri, "wt")?.bufferedWriter()?.use { writer ->
+                    writer.write(currentTab.content)
                 }
+                currentTab.isDirty = false
+                renderTabs()
+                Toast.makeText(this, "Saved ${currentTab.title}", Toast.LENGTH_SHORT).show()
             } else {
                 saveFileAsLauncher.launch(currentTab.title)
             }
         }
 
+        findViewById<Button>(R.id.btnUndo).setOnClickListener { performUndo() }
+        findViewById<Button>(R.id.btnRedo).setOnClickListener { performRedo() }
+        findViewById<Button>(R.id.btnTemplates).setOnClickListener { showTemplatesDialog() }
+        findViewById<Button>(R.id.btnGotoLine).setOnClickListener { showGotoLineDialog() }
+
+        findViewById<Button>(R.id.btnNewTab).setOnClickListener {
+            saveCurrentTabState()
+            untitledCounter++
+            tabs.add(EditorTab("Untitled-$untitledCounter.kt", "", null, 0, isDirty = false, language = EditorLang.KOTLIN))
+            activeTabIndex = tabs.lastIndex
+            loadActiveTab()
+            renderTabs()
+        }
+
+        findViewById<Button>(R.id.btnOpen).setOnClickListener {
+            openFileLauncher.launch(arrayOf("*/*"))
+        }
+
         findViewById<Button>(R.id.btnTheme).setOnClickListener {
-            val names = themes.map { it.name }.toTypedArray()
             AlertDialog.Builder(this)
-                .setTitle("Select Background Theme")
-                .setSingleChoiceItems(names, currentThemeIndex) { dialog, which ->
+                .setTitle("Select Editor Theme")
+                .setSingleChoiceItems(themes.map { it.name }.toTypedArray(), currentThemeIndex) { dialog, which ->
                     currentThemeIndex = which
                     applyTheme()
                     renderTabs()
                     renderProjectTree()
+                    renderSymbolBar()
                     saveSettings()
                     dialog.dismiss()
                 }
@@ -276,7 +274,7 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.btnFont).setOnClickListener {
             AlertDialog.Builder(this)
-                .setTitle("Select Editor Font")
+                .setTitle("Select Font Style")
                 .setSingleChoiceItems(fontNames, currentFontIndex) { dialog, which ->
                     currentFontIndex = which
                     applyEditorSettings()
@@ -287,12 +285,246 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnSizeDown).setOnClickListener {
-            if (currentFontSize > 10f) { currentFontSize -= 2f; applyEditorSettings(); saveSettings() }
+            if (currentFontSize > 10f) {
+                currentFontSize -= 2f
+                applyEditorSettings()
+                saveSettings()
+            }
         }
 
         findViewById<Button>(R.id.btnSizeUp).setOnClickListener {
-            if (currentFontSize < 32f) { currentFontSize += 2f; applyEditorSettings(); saveSettings() }
+            if (currentFontSize < 32f) {
+                currentFontSize += 2f
+                applyEditorSettings()
+                saveSettings()
+            }
         }
+
+        setupFindAndReplace()
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (findPanel.visibility == View.VISIBLE) {
+                    findPanel.visibility = View.GONE
+                    return
+                }
+                if (tabs.any { it.isDirty }) {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Unsaved Changes")
+                        .setMessage("You have unsaved files. Exit anyway?")
+                        .setPositiveButton("Exit") { _, _ -> finish() }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                } else {
+                    finish()
+                }
+            }
+        })
+
+        tabs.add(EditorTab("Untitled-1.kt", "", null, 0, isDirty = false, language = EditorLang.KOTLIN))
+        activeTabIndex = 0
+        applyTheme()
+        applyEditorSettings()
+        loadActiveTab()
+        renderTabs()
+        renderProjectTree()
+        renderSymbolBar()
+    }
+
+    private fun performUndo() {
+        if (undoStack.isEmpty()) {
+            Toast.makeText(this, "Nothing to undo", Toast.LENGTH_SHORT).show()
+            return
+        }
+        isRestoringHistory = true
+        val currentText = editorBox.text?.toString() ?: ""
+        redoStack.add(currentText)
+        val prev = undoStack.removeAt(undoStack.lastIndex)
+        lastSnapshot = prev
+        val pos = editorBox.selectionStart.coerceIn(0, prev.length)
+        editorBox.setText(prev)
+        editorBox.setSelection(pos)
+        isRestoringHistory = false
+    }
+
+    private fun performRedo() {
+        if (redoStack.isEmpty()) {
+            Toast.makeText(this, "Nothing to redo", Toast.LENGTH_SHORT).show()
+            return
+        }
+        isRestoringHistory = true
+        val currentText = editorBox.text?.toString() ?: ""
+        undoStack.add(currentText)
+        val next = redoStack.removeAt(redoStack.lastIndex)
+        lastSnapshot = next
+        val pos = editorBox.selectionStart.coerceIn(0, next.length)
+        editorBox.setText(next)
+        editorBox.setSelection(pos)
+        isRestoringHistory = false
+    }
+
+    private fun setupFindAndReplace() {
+        findViewById<Button>(R.id.btnFind).setOnClickListener {
+            if (findPanel.visibility == View.VISIBLE) {
+                findPanel.visibility = View.GONE
+            } else {
+                findPanel.visibility = View.VISIBLE
+                etFindQuery.requestFocus()
+                updateFindMatches(true)
+            }
+        }
+
+        findViewById<Button>(R.id.btnCloseFind).setOnClickListener {
+            findPanel.visibility = View.GONE
+        }
+
+        etFindQuery.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) { updateFindMatches(true) }
+        })
+
+        findViewById<Button>(R.id.btnFindNext).setOnClickListener {
+            if (findMatches.isNotEmpty()) {
+                currentMatchIndex = (currentMatchIndex + 1) % findMatches.size
+                highlightCurrentMatch()
+            }
+        }
+
+        findViewById<Button>(R.id.btnFindPrev).setOnClickListener {
+            if (findMatches.isNotEmpty()) {
+                currentMatchIndex = if (currentMatchIndex - 1 < 0) findMatches.lastIndex else currentMatchIndex - 1
+                highlightCurrentMatch()
+            }
+        }
+
+        findViewById<Button>(R.id.btnReplaceOne).setOnClickListener {
+            val query = etFindQuery.text.toString()
+            val replacement = etReplaceQuery.text.toString()
+            if (query.isEmpty() || findMatches.isEmpty() || currentMatchIndex !in findMatches.indices) return@setOnClickListener
+            val start = findMatches[currentMatchIndex]
+            val end = (start + query.length).coerceAtMost(editorBox.text?.length ?: 0)
+            editorBox.text?.replace(start, end, replacement)
+            updateFindMatches(true)
+        }
+
+        findViewById<Button>(R.id.btnReplaceAll).setOnClickListener {
+            val query = etFindQuery.text.toString()
+            val replacement = etReplaceQuery.text.toString()
+            if (query.isEmpty()) return@setOnClickListener
+            val content = editorBox.text?.toString() ?: ""
+            val updated = content.replace(query, replacement, ignoreCase = true)
+            editorBox.setText(updated)
+            updateFindMatches(true)
+            Toast.makeText(this, "Replaced all occurrences", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun updateFindMatches(jumpToFirst: Boolean) {
+        val query = etFindQuery.text.toString()
+        val text = editorBox.text?.toString() ?: ""
+        if (query.isEmpty()) {
+            findMatches = emptyList()
+            currentMatchIndex = -1
+            tvFindCount.text = "0/0"
+            return
+        }
+        val matches = mutableListOf<Int>()
+        var idx = text.indexOf(query, 0, ignoreCase = true)
+        while (idx >= 0) {
+            matches.add(idx)
+            idx = text.indexOf(query, idx + query.length.coerceAtLeast(1), ignoreCase = true)
+        }
+        findMatches = matches
+        if (matches.isEmpty()) {
+            currentMatchIndex = -1
+            tvFindCount.text = "0/0"
+        } else {
+            if (jumpToFirst || currentMatchIndex !in matches.indices) currentMatchIndex = 0
+            highlightCurrentMatch()
+        }
+    }
+
+    private fun highlightCurrentMatch() {
+        val query = etFindQuery.text.toString()
+        if (currentMatchIndex in findMatches.indices) {
+            val start = findMatches[currentMatchIndex]
+            val end = (start + query.length).coerceAtMost(editorBox.text?.length ?: 0)
+            editorBox.requestFocus()
+            editorBox.setSelection(start, end)
+            tvFindCount.text = "${currentMatchIndex + 1}/${findMatches.size}"
+        }
+    }
+
+    private fun showGotoLineDialog() {
+        val totalLines = (editorBox.text?.toString()?.count { it == '\n' } ?: 0) + 1
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            hint = "1 - $totalLines"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Go to Line (1–$totalLines)")
+            .setView(input)
+            .setPositiveButton("Jump") { _, _ ->
+                val targetLine = input.text.toString().toIntOrNull() ?: return@setPositiveButton
+                val text = editorBox.text?.toString() ?: ""
+                var line = 1
+                var charIdx = 0
+                while (line < targetLine && charIdx < text.length) {
+                    if (text[charIdx] == '\n') line++
+                    charIdx++
+                }
+                editorBox.requestFocus()
+                editorBox.setSelection(charIdx.coerceIn(0, text.length))
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showTemplatesDialog() {
+        val names = arrayOf(
+            "Empty AppCompatActivity",
+            "RecyclerView Adapter",
+            "AndroidX ViewModel",
+            "Custom Canvas View"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Insert Kotlin Android Template")
+            .setItems(names) { _, which ->
+                val snippet = when (which) {
+                    0 -> "package $pendingPackageName\n\nimport android.os.Bundle\nimport androidx.appcompat.app.AppCompatActivity\n\nclass NewActivity : AppCompatActivity() {\n    override fun onCreate(savedInstanceState: Bundle?) {\n        super.onCreate(savedInstanceState)\n    }\n}"
+                    1 -> "package $pendingPackageName\n\nimport android.view.LayoutInflater\nimport android.view.View\nimport android.view.ViewGroup\nimport android.widget.TextView\nimport androidx.recyclerview.widget.RecyclerView\n\nclass ItemAdapter(private val items: List<String>) : RecyclerView.Adapter<ItemAdapter.VH>() {\n    class VH(v: View) : RecyclerView.ViewHolder(v) {\n        val tv: TextView = v.findViewById(android.R.id.text1)\n    }\n    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {\n        val v = LayoutInflater.from(parent.context).inflate(android.R.layout.simple_list_item_1, parent, false)\n        return VH(v)\n    }\n    override fun onBindViewHolder(holder: VH, position: Int) {\n        holder.tv.text = items[position]\n    }\n    override fun getItemCount() = items.size\n}"
+                    2 -> "package $pendingPackageName\n\nimport androidx.lifecycle.LiveData\nimport androidx.lifecycle.MutableLiveData\nimport androidx.lifecycle.ViewModel\n\nclass MainViewModel : ViewModel() {\n    private val _status = MutableLiveData(\"Ready\")\n    val status: LiveData<String> = _status\n    fun updateStatus(msg: String) { _status.value = msg }\n}"
+                    else -> "package $pendingPackageName\n\nimport android.content.Context\nimport android.graphics.Canvas\nimport android.graphics.Color\nimport android.graphics.Paint\nimport android.util.AttributeSet\nimport android.view.View\n\nclass CustomBoardView @JvmOverloads constructor(\n    context: Context, attrs: AttributeSet? = null\n) : View(context, attrs) {\n    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.CYAN; strokeWidth = 6f }\n    override fun onDraw(canvas: Canvas) {\n        super.onDraw(canvas)\n        canvas.drawCircle(width / 2f, height / 2f, 100f, paint)\n    }\n}"
+                }
+                insertTextAtCursor(snippet)
+            }
+            .show()
+    }
+
+    private fun showBuildHelperDialog() {
+        val folderName = projectRootDoc?.name ?: pendingAppName
+        val cmd = "cd ~/storage/downloads/$folderName && git add . && git commit -m \"Update $folderName\" && git push && sleep 5 && gh run watch"
+        AlertDialog.Builder(this)
+            .setTitle("Termux Cloud Build Command")
+            .setMessage("Copy this command and run it in Termux to push & build your APK on GitHub Actions:\n\n$cmd")
+            .setPositiveButton("Copy Command") { _, _ ->
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("BuildCommand", cmd))
+                Toast.makeText(this, "Copied! Paste in Termux.", Toast.LENGTH_LONG).show()
+            }
+            .setNeutralButton("Copy & Open Termux") { _, _ ->
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("BuildCommand", cmd))
+                val launch = packageManager.getLaunchIntentForPackage("com.termux")
+                if (launch != null) {
+                    startActivity(launch)
+                } else {
+                    Toast.makeText(this, "Command copied (Termux intent blocked by OS)", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun showNewProjectDialog() {
@@ -334,6 +566,13 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        treeContainer.addView(TextView(this).apply {
+            text = "Tip: Long-press any item to create, rename, or delete"
+            textSize = 10f
+            setTextColor(Color.parseColor("#888888"))
+            setPadding(8, 2, 8, 8)
+        })
+
         renderDocumentNode(root, 0, textColor)
     }
 
@@ -360,6 +599,10 @@ class MainActivity : AppCompatActivity() {
                     openUriInTab(doc.uri)
                 }
             }
+            setOnLongClickListener {
+                showNodeActionsDialog(doc)
+                true
+            }
         }
         treeContainer.addView(itemView)
 
@@ -369,6 +612,91 @@ class MainActivity : AppCompatActivity() {
                 renderDocumentNode(child, depth + 1, textColor)
             }
         }
+    }
+
+    private fun showNodeActionsDialog(doc: DocumentFile) {
+        val options = if (doc.isDirectory) {
+            arrayOf("New File Here", "New Folder Here", "Rename", "Delete")
+        } else {
+            arrayOf("Rename", "Delete")
+        }
+        AlertDialog.Builder(this)
+            .setTitle(doc.name ?: "Item")
+            .setItems(options) { _, which ->
+                when (options[which]) {
+                    "New File Here" -> promptCreateInFolder(doc, isFolder = false)
+                    "New Folder Here" -> promptCreateInFolder(doc, isFolder = true)
+                    "Rename" -> promptRenameNode(doc)
+                    "Delete" -> promptDeleteNode(doc)
+                }
+            }
+            .show()
+    }
+
+    private fun promptCreateInFolder(parentDir: DocumentFile, isFolder: Boolean) {
+        val input = EditText(this).apply {
+            hint = if (isFolder) "folder_name" else "NewClass.kt"
+        }
+        AlertDialog.Builder(this)
+            .setTitle(if (isFolder) "Create New Folder" else "Create New File")
+            .setView(input)
+            .setPositiveButton("Create") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isEmpty()) return@setPositiveButton
+                expandedFolders.add(parentDir.uri.toString())
+                if (isFolder) {
+                    parentDir.createDirectory(name)
+                    renderProjectTree()
+                } else {
+                    val created = parentDir.createFile("text/plain", name)
+                    if (created != null) {
+                        renderProjectTree()
+                        openUriInTab(created.uri)
+                    } else {
+                        Toast.makeText(this, "Could not create file", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun promptRenameNode(doc: DocumentFile) {
+        val input = EditText(this).apply { setText(doc.name ?: "") }
+        AlertDialog.Builder(this)
+            .setTitle("Rename")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val newName = input.text.toString().trim()
+                if (newName.isNotEmpty() && doc.renameTo(newName)) {
+                    val tabIdx = tabs.indexOfFirst { it.uri == doc.uri }
+                    if (tabIdx >= 0) {
+                        tabs[tabIdx].title = newName
+                        tabs[tabIdx].language = detectLanguage(newName)
+                        if (tabIdx == activeTabIndex) editorBox.language = tabs[tabIdx].language
+                        renderTabs()
+                    }
+                    renderProjectTree()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun promptDeleteNode(doc: DocumentFile) {
+        AlertDialog.Builder(this)
+            .setTitle("Delete '${doc.name}'?")
+            .setMessage("This permanently removes it from storage.")
+            .setPositiveButton("Delete") { _, _ ->
+                val targetUri = doc.uri
+                if (doc.delete()) {
+                    val tabIdx = tabs.indexOfFirst { it.uri == targetUri }
+                    if (tabIdx >= 0) closeTab(tabIdx)
+                    renderProjectTree()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun openUriInTab(uri: Uri) {
@@ -415,10 +743,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadActiveTab() {
         editorBox.suppressChangeCallback = true
+        isRestoringHistory = true
         val tab = tabs[activeTabIndex]
         editorBox.language = tab.language
         editorBox.setText(tab.content)
         editorBox.setSelection(tab.cursorPosition.coerceIn(0, tab.content.length))
+        undoStack.clear()
+        redoStack.clear()
+        lastSnapshot = tab.content
+        isRestoringHistory = false
         editorBox.suppressChangeCallback = false
     }
 
@@ -489,6 +822,61 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun renderSymbolBar() {
+        symbolContainer.removeAllViews()
+        val theme = themes[currentThemeIndex]
+        val symbols = listOf(
+            "TAB" to "    ",
+            "{}" to "{\n    \n}",
+            "()" to "()",
+            "[]" to "[]",
+            "=" to " = ",
+            "\"" to "\"\"",
+            ":" to ": ",
+            ";" to ";",
+            "->" to " -> ",
+            "//" to "// ",
+            "fun" to "fun name() {\n    \n}",
+            "val" to "val x = ",
+            "Log" to "android.util.Log.d(\"TAG\", \"\")",
+            "Toast" to "Toast.makeText(this, \"\", Toast.LENGTH_SHORT).show()"
+        )
+
+        for ((label, snippet) in symbols) {
+            val btn = TextView(this).apply {
+                text = label
+                textSize = 12f
+                typeface = Typeface.MONOSPACE
+                setTextColor(Color.parseColor(if (theme.isLight) "#1E1E1E" else "#E4E4E7"))
+                setPadding(24, 14, 24, 14)
+                background = GradientDrawable().apply {
+                    cornerRadius = 10f
+                    setColor(Color.parseColor(if (theme.isLight) "#E4E4E7" else "#3E3E42"))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, 8, 0) }
+                setOnClickListener { insertTextAtCursor(snippet) }
+            }
+            symbolContainer.addView(btn)
+        }
+    }
+
+    private fun insertTextAtCursor(snippet: String) {
+        val start = editorBox.selectionStart.coerceAtLeast(0)
+        val end = editorBox.selectionEnd.coerceAtLeast(0)
+        editorBox.text?.replace(minOf(start, end), maxOf(start, end), snippet)
+        val cursorOffset = when (snippet) {
+            "{}", "()", "[]", "\"\"" -> 1
+            "{\n    \n}" -> 6
+            else -> snippet.length
+        }
+        val newPos = (minOf(start, end) + cursorOffset).coerceIn(0, editorBox.text?.length ?: 0)
+        editorBox.setSelection(newPos)
+        editorBox.requestFocus()
+    }
+
     private fun closeTab(index: Int) {
         if (tabs.size == 1) {
             untitledCounter++
@@ -528,8 +916,10 @@ class MainActivity : AppCompatActivity() {
         val theme = themes[currentThemeIndex]
         rootLayout.setBackgroundColor(Color.parseColor(theme.bgHex))
         toolbarScroll.setBackgroundColor(Color.parseColor(theme.gutterHex))
+        findPanel.setBackgroundColor(Color.parseColor(theme.barHex))
         tabBarScroll.setBackgroundColor(Color.parseColor(theme.barHex))
         treeSidePanel.setBackgroundColor(Color.parseColor(theme.gutterHex))
+        symbolBarScroll.setBackgroundColor(Color.parseColor(theme.gutterHex))
         editorBox.setEditorTheme(theme.bgHex, theme.gutterHex, theme.isLight)
     }
 
