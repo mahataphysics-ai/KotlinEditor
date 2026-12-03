@@ -131,7 +131,9 @@ object ProjectGenerator {
                       java-version: '17'
                       distribution: 'temurin'
                   - name: Setup Gradle
-                    uses: gradle/actions/setup-gradle@v3
+                    uses: gradle/actions/setup-gradle@v4
+                    with:
+                      gradle-version: "8.5"
                   - name: Build Debug APK
                     run: gradle assembleDebug
                   - name: Upload APK
