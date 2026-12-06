@@ -27,9 +27,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.GravityCompat
-import androidx.drawerlayout.widget.DrawerLayout
+import androidx.appcompat.app.AppCompatActivity\nimport androidx.core.view.GravityCompat\nimport androidx.drawerlayout.widget.DrawerLayout
 import androidx.documentfile.provider.DocumentFile
 
 data class EditorTab(
@@ -272,13 +270,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnUndo).setOnClickListener {
-            drawerLayout.closeDrawer(GravityCompat.END) performUndo() }
+            drawerLayout.closeDrawer(GravityCompat.END); performUndo() }
         findViewById<Button>(R.id.btnRedo).setOnClickListener {
-            drawerLayout.closeDrawer(GravityCompat.END) performRedo() }
+            drawerLayout.closeDrawer(GravityCompat.END); performRedo() }
         findViewById<Button>(R.id.btnTemplates).setOnClickListener {
-            drawerLayout.closeDrawer(GravityCompat.END) showTemplatesDialog() }
+            drawerLayout.closeDrawer(GravityCompat.END); showTemplatesDialog() }
         findViewById<Button>(R.id.btnGotoLine).setOnClickListener {
-            drawerLayout.closeDrawer(GravityCompat.END) showGotoLineDialog() }
+            drawerLayout.closeDrawer(GravityCompat.END); showGotoLineDialog() }
 
         findViewById<Button>(R.id.btnNewTab).setOnClickListener {
             drawerLayout.closeDrawer(GravityCompat.END)
@@ -545,9 +543,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Insert Kotlin Android Template")
             .setItems(names) { _, which ->
                 val snippet = when (which) {
-                    0 -> "package $pendingPackageName\n\nimport android.os.Bundle\nimport androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.GravityCompat
-import androidx.drawerlayout.widget.DrawerLayout\n\nclass NewActivity : AppCompatActivity() {\n    override fun onCreate(savedInstanceState: Bundle?) {\n        super.onCreate(savedInstanceState)\n    }\n}"
+                    0 -> "package $pendingPackageName\n\nimport android.os.Bundle\nimport androidx.appcompat.app.AppCompatActivity\nimport androidx.core.view.GravityCompat\nimport androidx.drawerlayout.widget.DrawerLayout\n\nclass NewActivity : AppCompatActivity() {\n    override fun onCreate(savedInstanceState: Bundle?) {\n        super.onCreate(savedInstanceState)\n    }\n}"
                     1 -> "package $pendingPackageName\n\nimport android.view.LayoutInflater\nimport android.view.View\nimport android.view.ViewGroup\nimport android.widget.TextView\nimport androidx.recyclerview.widget.RecyclerView\n\nclass ItemAdapter(private val items: List<String>) : RecyclerView.Adapter<ItemAdapter.VH>() {\n    class VH(v: View) : RecyclerView.ViewHolder(v) {\n        val tv: TextView = v.findViewById(android.R.id.text1)\n    }\n    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {\n        val v = LayoutInflater.from(parent.context).inflate(android.R.layout.simple_list_item_1, parent, false)\n        return VH(v)\n    }\n    override fun onBindViewHolder(holder: VH, position: Int) {\n        holder.tv.text = items[position]\n    }\n    override fun getItemCount() = items.size\n}"
                     2 -> "package $pendingPackageName\n\nimport androidx.lifecycle.LiveData\nimport androidx.lifecycle.MutableLiveData\nimport androidx.lifecycle.ViewModel\n\nclass MainViewModel : ViewModel() {\n    private val _status = MutableLiveData(\"Ready\")\n    val status: LiveData<String> = _status\n    fun updateStatus(msg: String) { _status.value = msg }\n}"
                     else -> "package $pendingPackageName\n\nimport android.content.Context\nimport android.graphics.Canvas\nimport android.graphics.Color\nimport android.graphics.Paint\nimport android.util.AttributeSet\nimport android.view.View\n\nclass CustomBoardView @JvmOverloads constructor(\n    context: Context, attrs: AttributeSet? = null\n) : View(context, attrs) {\n    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.CYAN; strokeWidth = 6f }\n    override fun onDraw(canvas: Canvas) {\n        super.onDraw(canvas)\n        canvas.drawCircle(width / 2f, height / 2f, 100f, paint)\n    }\n}"
