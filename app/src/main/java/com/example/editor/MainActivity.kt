@@ -28,6 +28,8 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.GravityCompat
+import androidx.drawerlayout.widget.DrawerLayout
 import androidx.documentfile.provider.DocumentFile
 
 data class EditorTab(
@@ -49,6 +51,8 @@ data class EditorTheme(
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var drawerLayout: DrawerLayout
+    private lateinit var rightDrawerScroll: ScrollView
     private lateinit var rootLayout: LinearLayout
     private lateinit var toolbarScroll: HorizontalScrollView
     private lateinit var tabBarScroll: HorizontalScrollView
@@ -63,7 +67,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var symbolBarScroll: HorizontalScrollView
     private lateinit var symbolContainer: LinearLayout
 
-    private var currentFontSize = 15f
+    private var currentFontSize = 17f
     private var currentFontIndex = 0
     private var currentThemeIndex = 0
 
@@ -185,7 +189,13 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         supportActionBar?.hide()
 
+        drawerLayout = findViewById(R.id.drawerLayout)
+        rightDrawerScroll = findViewById(R.id.rightDrawerScroll)
         rootLayout = findViewById(R.id.rootLayout)
+        findViewById<Button>(R.id.btnMenu).setOnClickListener {
+            if (drawerLayout.isDrawerOpen(GravityCompat.END)) drawerLayout.closeDrawer(GravityCompat.END)
+            else drawerLayout.openDrawer(GravityCompat.END)
+        }
         toolbarScroll = findViewById(R.id.toolbarScroll)
         tabBarScroll = findViewById(R.id.tabBarScroll)
         tabContainer = findViewById(R.id.tabContainer)
@@ -200,7 +210,7 @@ class MainActivity : AppCompatActivity() {
         symbolContainer = findViewById(R.id.symbolContainer)
 
         val prefs = getSharedPreferences("EditorPrefs", Context.MODE_PRIVATE)
-        currentFontSize = prefs.getFloat("fontSize", 15f)
+        currentFontSize = prefs.getFloat("fontSize", 17f)
         currentFontIndex = prefs.getInt("fontIndex", 0)
         currentThemeIndex = prefs.getInt("themeIndex", 0).coerceIn(0, themes.lastIndex)
 
@@ -218,7 +228,11 @@ class MainActivity : AppCompatActivity() {
                 tabs[activeTabIndex].isDirty = true
                 renderTabs()
             }
-            if (findPanel.visibility == View.VISIBLE) {
+            if (drawerLayout.isDrawerOpen(GravityCompat.END)) {
+                    drawerLayout.closeDrawer(GravityCompat.END)
+                    return
+                }
+                if (findPanel.visibility == View.VISIBLE) {
                 updateFindMatches(false)
             }
         }
@@ -237,6 +251,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnBuildHelper).setOnClickListener {
+            drawerLayout.closeDrawer(GravityCompat.END)
             showBuildHelperDialog()
         }
 
@@ -256,12 +271,17 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        findViewById<Button>(R.id.btnUndo).setOnClickListener { performUndo() }
-        findViewById<Button>(R.id.btnRedo).setOnClickListener { performRedo() }
-        findViewById<Button>(R.id.btnTemplates).setOnClickListener { showTemplatesDialog() }
-        findViewById<Button>(R.id.btnGotoLine).setOnClickListener { showGotoLineDialog() }
+        findViewById<Button>(R.id.btnUndo).setOnClickListener {
+            drawerLayout.closeDrawer(GravityCompat.END) performUndo() }
+        findViewById<Button>(R.id.btnRedo).setOnClickListener {
+            drawerLayout.closeDrawer(GravityCompat.END) performRedo() }
+        findViewById<Button>(R.id.btnTemplates).setOnClickListener {
+            drawerLayout.closeDrawer(GravityCompat.END) showTemplatesDialog() }
+        findViewById<Button>(R.id.btnGotoLine).setOnClickListener {
+            drawerLayout.closeDrawer(GravityCompat.END) showGotoLineDialog() }
 
         findViewById<Button>(R.id.btnNewTab).setOnClickListener {
+            drawerLayout.closeDrawer(GravityCompat.END)
             saveCurrentTabState()
             untitledCounter++
             tabs.add(EditorTab("Untitled-$untitledCounter.kt", "", null, 0, isDirty = false, language = EditorLang.KOTLIN))
@@ -275,6 +295,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnTheme).setOnClickListener {
+            drawerLayout.closeDrawer(GravityCompat.END)
             AlertDialog.Builder(this)
                 .setTitle("Select Editor Theme")
                 .setSingleChoiceItems(themes.map { it.name }.toTypedArray(), currentThemeIndex) { dialog, which ->
@@ -290,6 +311,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnFont).setOnClickListener {
+            drawerLayout.closeDrawer(GravityCompat.END)
             AlertDialog.Builder(this)
                 .setTitle("Select Font Style")
                 .setSingleChoiceItems(fontNames, currentFontIndex) { dialog, which ->
@@ -302,6 +324,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnSizeDown).setOnClickListener {
+            drawerLayout.closeDrawer(GravityCompat.END)
             if (currentFontSize > 10f) {
                 currentFontSize -= 2f
                 applyEditorSettings()
@@ -310,6 +333,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnSizeUp).setOnClickListener {
+            drawerLayout.closeDrawer(GravityCompat.END)
             if (currentFontSize < 32f) {
                 currentFontSize += 2f
                 applyEditorSettings()
@@ -321,6 +345,10 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (drawerLayout.isDrawerOpen(GravityCompat.END)) {
+                    drawerLayout.closeDrawer(GravityCompat.END)
+                    return
+                }
                 if (findPanel.visibility == View.VISIBLE) {
                     findPanel.visibility = View.GONE
                     return
@@ -385,7 +413,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupFindAndReplace() {
         findViewById<Button>(R.id.btnFind).setOnClickListener {
-            if (findPanel.visibility == View.VISIBLE) {
+            drawerLayout.closeDrawer(GravityCompat.END)
+            if (drawerLayout.isDrawerOpen(GravityCompat.END)) {
+                    drawerLayout.closeDrawer(GravityCompat.END)
+                    return
+                }
+                if (findPanel.visibility == View.VISIBLE) {
                 findPanel.visibility = View.GONE
             } else {
                 findPanel.visibility = View.VISIBLE
@@ -512,7 +545,9 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Insert Kotlin Android Template")
             .setItems(names) { _, which ->
                 val snippet = when (which) {
-                    0 -> "package $pendingPackageName\n\nimport android.os.Bundle\nimport androidx.appcompat.app.AppCompatActivity\n\nclass NewActivity : AppCompatActivity() {\n    override fun onCreate(savedInstanceState: Bundle?) {\n        super.onCreate(savedInstanceState)\n    }\n}"
+                    0 -> "package $pendingPackageName\n\nimport android.os.Bundle\nimport androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.GravityCompat
+import androidx.drawerlayout.widget.DrawerLayout\n\nclass NewActivity : AppCompatActivity() {\n    override fun onCreate(savedInstanceState: Bundle?) {\n        super.onCreate(savedInstanceState)\n    }\n}"
                     1 -> "package $pendingPackageName\n\nimport android.view.LayoutInflater\nimport android.view.View\nimport android.view.ViewGroup\nimport android.widget.TextView\nimport androidx.recyclerview.widget.RecyclerView\n\nclass ItemAdapter(private val items: List<String>) : RecyclerView.Adapter<ItemAdapter.VH>() {\n    class VH(v: View) : RecyclerView.ViewHolder(v) {\n        val tv: TextView = v.findViewById(android.R.id.text1)\n    }\n    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {\n        val v = LayoutInflater.from(parent.context).inflate(android.R.layout.simple_list_item_1, parent, false)\n        return VH(v)\n    }\n    override fun onBindViewHolder(holder: VH, position: Int) {\n        holder.tv.text = items[position]\n    }\n    override fun getItemCount() = items.size\n}"
                     2 -> "package $pendingPackageName\n\nimport androidx.lifecycle.LiveData\nimport androidx.lifecycle.MutableLiveData\nimport androidx.lifecycle.ViewModel\n\nclass MainViewModel : ViewModel() {\n    private val _status = MutableLiveData(\"Ready\")\n    val status: LiveData<String> = _status\n    fun updateStatus(msg: String) { _status.value = msg }\n}"
                     else -> "package $pendingPackageName\n\nimport android.content.Context\nimport android.graphics.Canvas\nimport android.graphics.Color\nimport android.graphics.Paint\nimport android.util.AttributeSet\nimport android.view.View\n\nclass CustomBoardView @JvmOverloads constructor(\n    context: Context, attrs: AttributeSet? = null\n) : View(context, attrs) {\n    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.CYAN; strokeWidth = 6f }\n    override fun onDraw(canvas: Canvas) {\n        super.onDraw(canvas)\n        canvas.drawCircle(width / 2f, height / 2f, 100f, paint)\n    }\n}"
@@ -579,7 +614,7 @@ class MainActivity : AppCompatActivity() {
         if (root == null) {
             treeContainer.addView(TextView(this).apply {
                 text = "No project folder open.\nTap 'Project' above to create or open one."
-                textSize = 12f
+                textSize = 14f
                 setTextColor(textColor)
                 setPadding(8, 12, 8, 12)
             })
@@ -588,7 +623,7 @@ class MainActivity : AppCompatActivity() {
 
         treeContainer.addView(TextView(this).apply {
             text = "Tip: Long-press any item to create, rename, or delete"
-            textSize = 10f
+            textSize = 12f
             setTextColor(Color.parseColor("#888888"))
             setPadding(8, 2, 8, 8)
         })
@@ -608,7 +643,7 @@ class MainActivity : AppCompatActivity() {
 
         val itemView = TextView(this).apply {
             text = "$icon${doc.name ?: "item"}"
-            textSize = 12f
+            textSize = 14f
             setTextColor(textColor)
             setPadding(depth * 24 + 8, 10, 8, 10)
             setOnClickListener {
@@ -784,7 +819,7 @@ class MainActivity : AppCompatActivity() {
             val tabPill = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(24, 12, 16, 12)
+                setPadding(28, 15, 20, 15)
                 background = GradientDrawable().apply {
                     cornerRadius = 12f
                     val pillColor = when {
@@ -803,7 +838,7 @@ class MainActivity : AppCompatActivity() {
 
             val titleView = TextView(this).apply {
                 text = if (tab.isDirty) "* ${tab.title}" else tab.title
-                textSize = 12f
+                textSize = 14f
                 setTypeface(null, if (isActive || tab.isDirty) Typeface.BOLD else Typeface.NORMAL)
                 setTextColor(Color.parseColor(if (theme.isLight) "#1E1E1E" else "#E4E4E7"))
                 setPadding(0, 0, 16, 0)
@@ -819,7 +854,7 @@ class MainActivity : AppCompatActivity() {
 
             val closeBtn = TextView(this).apply {
                 text = "✕"
-                textSize = 12f
+                textSize = 14f
                 setTextColor(Color.parseColor(if (theme.isLight) "#DC2626" else "#F87171"))
                 setPadding(8, 0, 8, 0)
                 setOnClickListener {
@@ -865,10 +900,10 @@ class MainActivity : AppCompatActivity() {
         for ((label, snippet) in symbols) {
             val btn = TextView(this).apply {
                 text = label
-                textSize = 12f
+                textSize = 14f
                 typeface = Typeface.MONOSPACE
                 setTextColor(Color.parseColor(if (theme.isLight) "#1E1E1E" else "#E4E4E7"))
-                setPadding(24, 14, 24, 14)
+                setPadding(28, 18, 28, 18)
                 background = GradientDrawable().apply {
                     cornerRadius = 10f
                     setColor(Color.parseColor(if (theme.isLight) "#E4E4E7" else "#3E3E42"))
