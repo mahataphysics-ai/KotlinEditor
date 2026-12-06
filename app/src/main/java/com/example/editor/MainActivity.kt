@@ -228,11 +228,7 @@ class MainActivity : AppCompatActivity() {
                 tabs[activeTabIndex].isDirty = true
                 renderTabs()
             }
-            if (drawerLayout.isDrawerOpen(GravityCompat.END)) {
-                    drawerLayout.closeDrawer(GravityCompat.END)
-                    return
-                }
-                if (findPanel.visibility == View.VISIBLE) {
+            if (findPanel.visibility == View.VISIBLE) {
                 updateFindMatches(false)
             }
         }
