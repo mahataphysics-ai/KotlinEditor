@@ -341,10 +341,6 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (drawerLayout.isDrawerOpen(GravityCompat.END)) {
-                    drawerLayout.closeDrawer(GravityCompat.END)
-                    return
-                }
                 if (findPanel.visibility == View.VISIBLE) {
                     findPanel.visibility = View.GONE
                     return
