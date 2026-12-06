@@ -405,12 +405,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupFindAndReplace() {
         findViewById<Button>(R.id.btnFind).setOnClickListener {
-            drawerLayout.closeDrawer(GravityCompat.END)
             if (drawerLayout.isDrawerOpen(GravityCompat.END)) {
-                    drawerLayout.closeDrawer(GravityCompat.END)
-                    return
-                }
-                if (findPanel.visibility == View.VISIBLE) {
+                drawerLayout.closeDrawer(GravityCompat.END)
+                return@setOnClickListener
+            }
+            if (findPanel.visibility == View.VISIBLE) {
                 findPanel.visibility = View.GONE
             } else {
                 findPanel.visibility = View.VISIBLE
